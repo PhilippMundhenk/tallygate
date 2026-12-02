@@ -4,7 +4,7 @@ as one YAML document.
 
 A version holds what `policy.yaml` holds: mode, approval timeout, which blocks were seeded and the rules in
 their order (the seeded blocks are rules among them, ADR-0019). Never the locked ranges (they come from the
-environment) and never secrets (they live in secrets.json, write-only). A version from before ADR-0019 is
+environment), never grants and never secrets (secrets.json and the logins of UI grants are write-only). A version from before ADR-0019 is
 translated when it is compared or restored.
 """
 
@@ -111,7 +111,8 @@ def diff(old: dict, new: dict) -> dict:
 
 def export_doc(policy: dict, ui_grants: dict[str, dict]) -> str:
     """One YAML document with the policy and the grants defined in the UI. Secrets are never part of it:
-    UI grants cannot inject credentials, and secret values are not readable at all."""
+    UI grants cannot use stored secrets, their logins (logins.py) are not part of a definition and are not
+    exported, and secret values are not readable at all. An import therefore never carries a login."""
     doc = {
         "tallygate_export": EXPORT_FORMAT,
         "exported": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

@@ -178,6 +178,8 @@
         and how each use is approved.</p>
       <p><a href="https://github.com/PhilippMundhenk/tallygate/blob/main/docs/grants.md" target="_blank" rel="noopener">Grants guide</a></p></details>
     <h3>Defined grants</h3>
+    <p id="loginsError" class="alert bad hidden" role="alert">The gateway could not read the saved logins of your grants,
+      so none is added to any request. Enter them again: edit a grant and set its login.</p>
     <div id="grantDefs"></div>
     <button id="grantNew">Create grant…</button>
 
@@ -208,6 +210,22 @@
       </div>
       <p id="geSimpleNote" class="hint hidden" role="status">This grant uses settings that only <b>Advanced options</b> shows
         (several targets, paths, automatic approval, a fixed IP or a pinned certificate); they are kept as they are.</p>
+      <h4>Login</h4>
+      <p class="hint">Added by the gateway to the agent's requests to this destination; the agent never sees it.</p>
+      <details class="help"><summary>How does a login work, and where is it kept?</summary>
+        <p>Choose how the destination wants to be logged in to: <b>Basic auth</b> (a user name and a password),
+          a <b>Bearer token</b>, or <b>Other header</b> for an API key that travels in a header of its own. Enter
+          the password or token as it is; the gateway does the encoding. It adds the login to every request the
+          agent makes through this grant and removes whatever login the agent sent itself.</p>
+        <p>A login is saved on the gateway for exactly this destination: host, port, type, fixed IP and pinned
+          certificate. It can never be read back, only replaced or removed. If you change one of these, the saved
+          login is removed and has to be entered again, so that a login can never be sent anywhere but to the
+          destination it was entered for.</p>
+        <p>Over <b>HTTP</b> a login travels unencrypted: anyone on the network path can read it. It is therefore
+          only possible for a device on your own network that is given by its IP address (as the host, or as the
+          fixed IP), and you have to confirm it. Use a login that is only good for this device.</p>
+        <p><a href="https://github.com/PhilippMundhenk/tallygate/blob/main/docs/grants.md#logins-in-the-ui" target="_blank" rel="noopener">Grants guide: logins in the UI</a></p></details>
+      <div id="geLogins"></div>
       <details id="geAdvanced" class="more"><summary>Advanced options</summary>
       <div class="grid4">
         <label class="check"><input type="checkbox" id="geRead" checked> Read level</label>
@@ -241,8 +259,8 @@
       </details>
       <div id="geTargets"></div>
       <button id="geAddTarget" class="small secondary">Add target</button>
-      <p class="hint">Credential injection and disabling TLS verification are only available for grants in the
-        gateway config file: a UI session must not be able to send stored secrets to a host of its choosing.</p>
+      <p class="hint">Stored secrets (<code>inject</code>) and disabling TLS verification are only available for
+        grants in the gateway config file. A grant defined here takes a login per target instead, under <b>Login</b>.</p>
       </details>
       <div class="btns">
         <button id="geSave">Save grant</button><button id="geCancel" class="secondary">Cancel</button>
@@ -254,7 +272,9 @@
     <div id="activeGrants"></div>
     <p id="activeEmpty" class="empty">No grant is active. Activate one above, or wait for the agent to request one.</p>
 
-    <details class="card"><summary>Secrets for credential injection</summary>
+    <details class="card"><summary>Secrets for grants from the config file</summary>
+      <p class="hint">Only grants in the gateway config file use these; a grant defined here takes its login in the
+        grant editor, under <b>Login</b>.</p>
       <p class="hint">Write-only: a saved value can never be read back; a grant in the gateway config file refers to it as
         <code>${name}</code>, e.g. <code>basic: {username: kodi, password: "${kodi_password}"}</code>. Save the
         password or token as it is: the gateway does the encoding.</p>

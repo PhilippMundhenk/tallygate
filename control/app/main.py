@@ -124,6 +124,7 @@ GW_ALLOW = [
     ("DELETE", rf"/destinations/{GW_ID}"),
     ("PUT", r"/destinations/grant/[a-z0-9][a-z0-9_-]{0,47}"),
     ("DELETE", r"/destinations/grant/[a-z0-9][a-z0-9_-]{0,47}"),
+    ("PUT", r"/destinations/grant/[a-z0-9][a-z0-9_-]{0,47}/login"),
     ("POST", r"/test"),
     ("GET", r"/presets"),
     ("POST", r"/presets/[A-Za-z_][A-Za-z0-9_]*"),

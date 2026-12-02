@@ -93,6 +93,8 @@ pre{white-space:pre-wrap;word-break:break-all}pre.copy{background:var(--bg);padd
 .target-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .target-row .t-host{flex:2;min-width:160px}.target-row .t-port{width:88px}.target-row .t-paths{flex:2;min-width:140px}
 .target-row .t-address{width:152px}.target-row .t-fp{flex:2;min-width:200px}.target-row label{margin:0;display:flex;gap:4px;align-items:center}
+.login-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.login-row .l-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.login-row label{margin:0;display:flex;gap:4px;align-items:center}.login-row label input,.login-row label select{margin:0}.login-row label input[type=checkbox]{width:auto}.login-row .l-note{flex-basis:100%;margin:0}
 #secretList .row-between{padding:4px 0;border-bottom:1px solid var(--line)}
 label.check{display:flex;gap:8px;align-items:center;margin-top:28px;color:var(--fg)}.card>label.check{margin:8px 0}
 label.check input,.grid4 label.check input{display:inline-block;width:auto;margin:0}

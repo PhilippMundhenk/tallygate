@@ -249,6 +249,27 @@ def build_app(gw: Gateway) -> web.Application:
         g = await _save_grant(request.match_info["name"], await request.json(), "defined")
         return _json(g.to_dict())
 
+    @routes.put("/destinations/grant/{name}/login")
+    async def put_grant_login(request):
+        """Set, replace or remove the login of one target of a grant defined in the UI (#281):
+        {target: {host, port, scheme, address}, login: {kind: basic|bearer|header|none, ...}}. The login is
+        bound to that target and is discarded when the target changes. Write-only: the answer, like every
+        other route, says how the target logs in (kind, user name, header name), never with what."""
+        name = request.match_info["name"]
+        if name not in gw.grants.defs:
+            return _json({"error": "not found"}, 404)
+        t, new, old = gw.grants.set_login(name, await request.json(), _by(request))
+        what = f"{'replaced' if old else 'set'}: {new.describe()}" if new else ("removed" if old else "")
+        if what:
+            gw.record(
+                kind="admin",
+                action="login",
+                host=name,
+                reason=f"grant {name}: login for {t.scheme}://{t.host}:{t.port} {what} by {_by(request)}",
+            )
+            gw.publish({"type": "grants"})
+        return _json({"grant": name, "target": t.to_dict(), "login": new.public() if new else None})
+
     @routes.delete("/destinations/grant/{name}")
     async def del_grant_destination(request):
         name = request.match_info["name"]
@@ -678,6 +699,9 @@ def build_app(gw: Gateway) -> web.Application:
             dd = d.to_dict()
             for t, td in zip(d.targets, dd["targets"], strict=True):
                 td["local"] = is_local(t.fixed())  # display only: the target names an address that is not public
+                if d.source == "ui":  # how the target logs in (#281): kind, user name or header name, never a value
+                    login = g.logins.get(d.name, t)
+                    td["login"] = login.public() if login else None
             # display only: how each inject entry authenticates (basic | bearer | header). The templates
             # themselves hold secret NAMES, never values.
             dd["inject_kinds"] = [auth_kind(i) for i in d.inject]
@@ -689,6 +713,7 @@ def build_app(gw: Gateway) -> web.Application:
                 "requests": [r.to_dict() for r in g.pending()],
                 "missing_secrets": needed,
                 "auto_suspended": g.auto_suspended,
+                "logins_error": g.logins.error,  # the file of the UI grants' logins could not be read
             }
         )
 
