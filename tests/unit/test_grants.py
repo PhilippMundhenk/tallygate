@@ -424,3 +424,90 @@ def test_agent_api_is_rate_limited(tmp_path):
 
     codes, big = asyncio.run(run())
     assert codes == [200, 200, 200, 429, 429] and big in (413, 429)
+
+
+# ---------------------------------------------------------------- credentials over plain HTTP (#275)
+KODI = {
+    "description": "Kodi JSON-RPC",
+    "targets": [{"host": "kodi.lan", "address": "192.168.1.50", "port": 8080, "scheme": "http", "paths": ["/jsonrpc"]}],
+    "levels": ["write"],
+    "inject": [{"host": "kodi.lan", "value": "Basic ${kodi_basic}", "plain_http": True}],
+}
+
+
+def test_plain_http_injection_is_accepted_only_for_a_fixed_address_in_your_own_network():
+    g = GrantDef.from_dict("kodi", KODI, "config")
+    (t,) = g.targets
+    assert g.inject == [
+        {"host": "kodi.lan", "header": "Authorization", "value": "Basic ${kodi_basic}", "plain_http": True}
+    ]
+    assert g.injects(t, "kodi.lan") == g.inject and g.to_dict()["inject"] == g.inject
+    assert "inject" not in g.summary() and "kodi_basic" not in str(g.summary())  # the agent sees none of it
+    # an IP as host names the address too
+    ip = {**KODI, "targets": [{"host": "192.168.1.50", "port": 8080, "scheme": "http"}]}
+    ip["inject"] = [{"host": "192.168.1.50", "value": "Basic ${kodi_basic}", "plain_http": True}]
+    assert GrantDef.from_dict("kodi", ip, "config").inject[0]["plain_http"] is True
+
+    def bad(change: dict, message: str):
+        with pytest.raises(ValueError, match=message):
+            GrantDef.from_dict("kodi", {**KODI, **change}, "config")
+
+    target = KODI["targets"][0]
+    # only a name: the secret would go wherever DNS points
+    bad({"targets": [{k: v for k, v in target.items() if k != "address"}]}, "needs a fixed `address`")
+    # a public address: clear text across the internet
+    bad({"targets": [{**target, "address": "93.184.216.34"}]}, "is a public address")
+    bad({"targets": [{**target, "address": "2606:2800:220:1:248:1893:25c8:1946"}]}, "is a public address")
+    # two http targets of the host: every one must name a local address
+    bad({"targets": [target, {**target, "port": 8081, "address": "93.184.216.34"}]}, "is a public address")
+    # not an http target of the grant at all (https, tcp, a wildcard, another host)
+    bad({"targets": [{**target, "scheme": "https"}]}, "plain_http must be an exact http target")
+    bad({"targets": [{"host": "kodi.lan", "port": 9090, "scheme": "tcp"}]}, "plain_http must be an exact http target")
+    bad({"targets": [{"host": "*.lan", "port": 8080, "scheme": "http"}]}, "plain_http must be an exact http target")
+    bad(
+        {"inject": [{"host": "other.lan", "value": "x", "plain_http": True}]}, "plain_http must be an exact http target"
+    )
+    # the flag is a real boolean, and an entry has no other fields
+    bad({"inject": [{"host": "kodi.lan", "value": "x", "plain_http": "yes"}]}, "plain_http must be true or false")
+    bad({"inject": [{"host": "kodi.lan", "value": "x", "plain": True}]}, "unknown inject fields")
+    bad({"inject": ["kodi.lan"]}, "an inject entry is a mapping")
+    # without the flag an http target still takes no credentials, and the message says where to look
+    bad({"inject": [{"host": "kodi.lan", "value": "x"}]}, "must be an exact https target.*plain_http")
+    bad({"inject": [{"host": "kodi.lan", "value": "x", "plain_http": False}]}, "must be an exact https target")
+    # and never from the UI or the API: a session must not send stored secrets anywhere
+    with pytest.raises(ValueError, match="only allowed in grants from the gateway config file"):
+        GrantDef.from_dict("kodi", KODI, "ui")
+
+
+def test_which_inject_entries_apply_to_a_target():
+    """https: every entry of the host. Plain http: only entries with plain_http, only on the exact target with
+    its fixed address, never through a wildcard target. tcp: never."""
+    both = {
+        "targets": [
+            {"host": "nas.lan", "address": "192.168.1.60", "port": 5000, "scheme": "http"},
+            {"host": "nas.lan", "address": "192.168.1.60", "port": 5001},
+            {"host": "*.cams.lan", "port": 80, "scheme": "http"},
+            {"host": "nas.lan", "port": 22, "scheme": "tcp"},
+        ],
+        "levels": ["write"],
+        "inject": [
+            {"host": "nas.lan", "header": "X-Api", "value": "${a}", "plain_http": True},
+            {"host": "nas.lan", "header": "X-Tls-Only", "value": "${b}"},
+        ],
+    }
+    g = GrantDef.from_dict("nas", both, "config")
+    http, https, wild, tcp = g.targets
+    assert [i["header"] for i in g.injects(https, "nas.lan")] == ["X-Api", "X-Tls-Only"]
+    assert [i["header"] for i in g.injects(http, "nas.lan")] == ["X-Api"]  # the https-only secret stays off http
+    assert g.injects(tcp, "nas.lan") == [] and g.injects(wild, "a.cams.lan") == [] and g.injects(wild, "nas.lan") == []
+    assert g.injects(http, "other.lan") == []
+
+
+def test_plain_http_injection_is_a_warning_in_the_log(tmp_path, caplog):
+    with caplog.at_level(logging.WARNING, "egressgw"):
+        Grants({"grants": {"kodi": KODI}}, tmp_path)
+    assert "grant kodi: the secret for kodi.lan is sent over plain HTTP (plain_http: true)" in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, "egressgw"):
+        Grants({"grants": {"ha": {k: v for k, v in HA.items()}}}, tmp_path)
+    assert "plain HTTP" not in caplog.text

@@ -256,3 +256,38 @@ def test_grant_addresses_and_problems(gw):
         assert "locked: 10.0.0.5 belongs to the tallygate stack itself" in m.grant_problem(
             g, target, "x", 443, ["10.0.0.5"]
         )
+
+
+def test_a_plain_http_grant_target_gets_its_credentials_only_with_the_flag(gw):
+    """#275: a device on the local network that only speaks plain HTTP (Basic auth). The header is added per
+    request like on https, the agent's own credentials are stripped, and the usual grant limits hold."""
+    from egressgw.grants import GrantDef
+
+    kodi = {
+        "targets": [{"host": "kodi.example", "address": "192.168.1.50", "port": 8080, "scheme": "http", "paths": ["/jsonrpc"]}],
+        "levels": ["read", "write"],
+        "inject": [{"host": "kodi.example", "value": "Basic ${tok}", "plain_http": True}],
+    }  # fmt: skip
+    gw.grants.defs["kodi"] = GrantDef.from_dict("kodi", kodi, "config")
+    check = gw.access.check
+    v = grant(gw, "kodi")
+    ok = check(v, req("POST", "/jsonrpc", host="kodi.example", scheme="http"))
+    assert ok.refuse is None and ok.add == [("Authorization", "Basic s3cret")]
+    assert {"Authorization", "Cookie"} <= set(ok.strip)  # what the agent sent itself never reaches the device
+    # the limits of the grant decide before anything is added
+    for r in (
+        req("POST", "/admin", host="kodi.example", scheme="http"),  # another path
+        req("POST", "/jsonrpc", host="evil.example", scheme="http"),  # another Host
+        req("POST", "/jsonrpc", host="192.168.1.50", scheme="http"),  # the address instead of the name
+    ):
+        out = check(v, r)
+        assert out.refuse is not None and out.add == []
+    assert check(grant(gw, "kodi", "read"), req("POST", "/jsonrpc", host="kodi.example", scheme="http")).refuse == (
+        "grant kodi is read-only"
+    )
+    # a secret that is not saved: the request goes out without credentials, as on https
+    gw.secrets.set("tok", None)
+    assert check(v, req("POST", "/jsonrpc", host="kodi.example", scheme="http")).add == []
+    # the plain grant without the flag is as before: nothing added, nothing stripped
+    plain = check(grant(gw, "plain"), req(path="/", host="plain.example", scheme="http"))
+    assert plain.refuse is None and plain.add == [] and plain.strip == ()

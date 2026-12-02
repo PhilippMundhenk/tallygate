@@ -215,14 +215,7 @@ class GrantDef:
             approval=approval,
             default_ttl=parse_ttl(d.get("default_ttl", "1h")),
             max_ttl=parse_ttl(d.get("max_ttl", "4h")),
-            inject=[
-                {
-                    "host": str(i["host"]).lower(),
-                    "header": str(i.get("header", "Authorization")),
-                    "value": str(i["value"]),
-                }
-                for i in d.get("inject") or []
-            ],
+            inject=[_inject_entry(name, i) for i in d.get("inject") or []],
             source=source,
         )
         g.validate()
@@ -249,10 +242,46 @@ class GrantDef:
             raise ValueError(f"grant {self.name}: tcp targets cannot be read-only (no protocol visibility)")
         https_hosts = {t.host for t in self.targets if t.scheme == "https" and not t.host.startswith("*.")}
         for i in self.inject:
-            if i["host"] not in https_hosts:
-                raise ValueError(f"grant {self.name}: inject host {i['host']} must be an exact https target")
+            if i.get("plain_http"):
+                self._validate_plain_http(i)
+            elif i["host"] not in https_hosts:
+                raise ValueError(
+                    f"grant {self.name}: inject host {i['host']} must be an exact https target. For a device on "
+                    "your own network that only speaks plain HTTP, see `plain_http` in docs/grants.md"
+                )
             if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", i["header"]):
                 raise ValueError(f"grant {self.name}: invalid header name")
+
+    def _validate_plain_http(self, i: dict) -> None:
+        """`plain_http: true` on an inject entry (#275): the secret is sent over plain HTTP, readable by anyone on
+        the path. That is accepted only where the path cannot leave the operator's own network: every http
+        target of that host names its address (a fixed `address`, or an IP as host), so no DNS answer decides
+        where the secret goes, and that address is not a public one."""
+        targets = [t for t in self.targets if t.scheme == "http" and t.host == i["host"]]
+        if not targets:
+            raise ValueError(f"grant {self.name}: inject host {i['host']} with plain_http must be an exact http target")
+        for t in targets:
+            ip = t.fixed()
+            if ip is None:
+                raise ValueError(
+                    f"grant {self.name}: plain_http injection for {t.host}:{t.port} needs a fixed `address` on the "
+                    "target (or an IP as host): the secret must not follow a DNS answer"
+                )
+            if ip_addr(ip).is_global:
+                raise ValueError(
+                    f"grant {self.name}: plain_http injection for {t.host}:{t.port} is refused, {ip} is a public "
+                    "address: a secret is sent in clear text only inside your own network. Use https"
+                )
+
+    def injects(self, t: Target, host: str) -> list[dict]:
+        """The inject entries that apply to a connection to `host` carried by target `t`: over https every entry
+        of the host; over plain http only entries that say `plain_http: true`, and only on the exact target that
+        was validated for it (never through a wildcard target, which names no address). Never on tcp."""
+        if t.scheme == "https":
+            return [i for i in self.inject if i["host"] == host]
+        if t.scheme == "http" and t.host == host and t.fixed():
+            return [i for i in self.inject if i["host"] == host and i.get("plain_http")]
+        return []
 
     def to_dict(self) -> dict:
         return {
@@ -316,6 +345,25 @@ class GrantRequest:
 
 
 NO_INTERNAL_NETS = "GW_TEST_NO_INTERNAL_NETS"  # test/dev switch: start although GW_INTERNAL_NETS is empty
+
+
+def _inject_entry(grant: str, i: dict) -> dict:
+    """One inject entry of a grant as it is kept: {host, header, value} and, only when set, plain_http."""
+    if not isinstance(i, dict):
+        raise ValueError(f"grant {grant}: an inject entry is a mapping with host, header and value")
+    unknown = set(i) - {"host", "header", "value", "plain_http"}
+    if unknown:
+        raise ValueError(f"grant {grant}: unknown inject fields {sorted(unknown)}")
+    if "plain_http" in i and not isinstance(i["plain_http"], bool):
+        raise ValueError(f"grant {grant}: plain_http must be true or false")
+    entry = {
+        "host": str(i["host"]).lower().rstrip("."),
+        "header": str(i.get("header", "Authorization")),
+        "value": str(i["value"]),
+    }
+    if i.get("plain_http"):
+        entry["plain_http"] = True
+    return entry
 
 
 def internal_nets(value: str) -> list:
@@ -423,6 +471,14 @@ class Grants:
         _lan_notes("gateway config", _lan_targets(config.get("grants") or {}))
         for name, d in (config.get("grants") or {}).items():
             self.defs[name] = GrantDef.from_dict(name, d or {}, "config")
+            for i in self.defs[name].inject:
+                if i.get("plain_http"):
+                    log.warning(
+                        "grant %s: the secret for %s is sent over plain HTTP (plain_http: true). Anyone on the "
+                        "network path to that device can read it",
+                        name,
+                        i["host"],
+                    )
         if self.ui_path.exists():
             text = self.ui_path.read_text()
             raw = yaml.safe_load(text) or {}

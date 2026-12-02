@@ -570,7 +570,7 @@ function renderGrants() {
     el.innerHTML = `<div class="row-between"><div><b>${esc(d.name)}</b> <span class="tag">${esc(d.source)}</span>
       <span class="muted">${esc(d.description)}</span></div><div class="btns"></div></div>
       <div class="meta">${grantTargets(d)}</div>
-      <div class="meta muted">levels ${esc(appr)} · default ${esc(d.default_ttl)}, max ${esc(d.max_ttl)}${d.inject.length ? ` · injects ${esc(d.inject.map((i) => i.header + "@" + i.host).join(", "))}` : ""}</div>
+      <div class="meta muted">levels ${esc(appr)} · default ${esc(d.default_ttl)}, max ${esc(d.max_ttl)}${d.inject.length ? ` · injects ${esc(d.inject.map((i) => i.header + "@" + i.host + (i.plain_http ? " (plain HTTP, unencrypted)" : "")).join(", "))}` : ""}</div>
       ${missing.length ? `<div class="alert warn">Missing secret(s): ${esc(missing.join(", "))}. Save them under Secrets below.</div>` : ""}`;
     const btns = $(".btns", el);
     for (const lvl of d.levels) {
