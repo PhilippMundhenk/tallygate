@@ -571,7 +571,12 @@ function renderGrants() {
       <span class="muted">${esc(d.description)}</span></div><div class="btns"></div></div>
       <div class="meta">${grantTargets(d)}</div>
       <div class="meta muted">levels ${esc(appr)} · default ${esc(d.default_ttl)}, max ${esc(d.max_ttl)}${d.inject.length ? ` · injects ${esc(d.inject.map((i, n) => ({ basic: "basic auth", bearer: "bearer token" }[(d.inject_kinds || [])[n]] || i.header) + "@" + i.host + (i.plain_http ? " (plain HTTP, unencrypted)" : "")).join(", "))}` : ""}</div>
-      ${missing.length ? `<div class="alert warn">Missing secret(s): ${esc(missing.join(", "))}. Save them under Secrets below.</div>` : ""}`;
+      ${missing.length ? `<div class="alert warn">Missing secret(s): ${esc(missing.join(", "))}. Until they are saved, requests go out without these credentials. <span class="missing-secrets"></span></div>` : ""}`;
+    for (const m of missing) {  // one click to the form, with the name filled in
+      const s = document.createElement("button"); s.type = "button"; s.className = "small"; s.textContent = `Set ${m}`;
+      s.onclick = () => secretForm(m);
+      $(".missing-secrets", el).appendChild(s);
+    }
     const btns = $(".btns", el);
     for (const lvl of d.levels) {
       const b = document.createElement("button"); b.className = "small ghost"; b.textContent = `Activate ${lvl}`;
@@ -704,19 +709,33 @@ async function loadSecrets() {
   const sec = await gw("GET", "/secrets"); const list = $("#secretList"); list.innerHTML = "";
   for (const n of sec.names) {
     const row = document.createElement("div"); row.className = "row-between";
-    row.innerHTML = `<code>${esc(n)}</code>`;
+    row.innerHTML = `<div><code>${esc(n)}</code> <span class="muted">value saved</span></div><div class="btns"></div>`;
+    const r = document.createElement("button"); r.className = "small ghost"; r.textContent = "Replace value";
+    r.setAttribute("aria-label", `Replace the value of secret ${n}`);
+    r.onclick = () => secretForm(n);
+    $(".btns", row).appendChild(r);
     const b = document.createElement("button"); b.className = "small ghost danger"; b.textContent = "Delete";
     b.setAttribute("aria-label", `Delete secret ${n}`);
     b.onclick = confirmClick(b, `Delete secret ${n}? Grants that inject it stop working until it is saved again.`, async () => {
       await gw("PUT", `/secrets/${n}`, { value: "" }); toast(`Secret ${n} deleted`); await loadSecrets();
     });
-    row.appendChild(b); list.appendChild(row);
+    $(".btns", row).appendChild(b); list.appendChild(row);
   }
   if (!sec.names.length) list.innerHTML = '<p class="empty">No secrets saved yet. Add one with the form below.</p>';
 }
+// Open the secrets section with the name filled in and the cursor in the value field (from "Replace value" and
+// from a grant's "Missing secret" notice).
+function secretForm(name) {
+  const box = $("#secName").closest("details"); box.open = true;
+  $("#secName").value = name; $("#secValue").value = "";
+  box.scrollIntoView({ block: "nearest" }); $("#secValue").focus();
+}
 $("#secSave").onclick = guard(async () => {
   const name = $("#secName").value.trim(), value = $("#secValue").value;
-  if (!name || !value) return;
+  // say what is missing: a click that does nothing looks like a secret that cannot be set
+  if (!name) { $("#secName").focus(); throw new Error("Enter the name of the secret"); }
+  if (!/^[a-z0-9_]{1,64}$/.test(name)) { $("#secName").focus(); throw new Error("A secret name has lower-case letters, digits and _ only (at most 64)"); }
+  if (!value) { $("#secValue").focus(); throw new Error(`Enter the value for ${name}`); }
   await gw("PUT", `/secrets/${encodeURIComponent(name)}`, { value });
   $("#secName").value = ""; $("#secValue").value = ""; toast(`Secret ${name} saved`); await loadSecrets(); await loadGrants();
 });
