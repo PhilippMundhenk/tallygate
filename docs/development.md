@@ -19,6 +19,7 @@
 │       ├── access.py         #   read-only view for the UI: each destination once
 │       ├── policy.py         #   pure policy engine: one ordered rule list, built-in blocks, migration, approvals → rules
 │       ├── grants.py         #   grant definitions, requests, active grants
+│       ├── logins.py         #   logins of UI grants: bound to their target, write-only (ADR-0020)
 │       ├── availability.py   #   away mode, quiet hours, digest of refused requests
 │       ├── activity.py       #   what the agent says it is doing (context for approvals)
 │       ├── github.py         #   github_repos: GitHub access per repository
