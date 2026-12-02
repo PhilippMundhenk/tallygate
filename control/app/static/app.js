@@ -665,7 +665,10 @@ function loginBlock(row) {
       <label class="l-f l-header">Value <input class="l-hvalue" type="password" autocomplete="new-password"></label>
       <label class="l-plain"><input type="checkbox" class="l-plain-ok"> Send the login unencrypted over plain HTTP</label>
     </div>
-    <p class="alert warn l-note hidden" role="status"></p>`;
+    <p class="hint l-note hidden" role="status"></p>`;
+  // the note says why the choice is disabled or what happens on save: tied to the select for screen readers
+  const note = $(".l-note", el); note.id = "ln-" + Math.random().toString(36).slice(2);
+  $(".l-kind", el).setAttribute("aria-describedby", note.id);
   const saved = row._login;
   $(".l-replace", el).onclick = () => {
     row._mode = "edit"; $(".l-kind", el).value = saved.kind;
@@ -703,7 +706,9 @@ function syncLogin(row) {
   $(".l-form", el).classList.toggle("hidden", keep);
   $$(".l-f", el).forEach((f) => f.classList.toggle("hidden", !f.classList.contains("l-" + kind.value)));
   $(".l-plain", el).classList.toggle("hidden", scheme !== "http" || kind.value === "none");
-  const note = $(".l-note", el); note.textContent = notes.join(" "); note.classList.toggle("hidden", !notes.length);
+  // a warning when a login is lost or travels unencrypted; plain information when the target just takes none
+  const note = $(".l-note", el), warn = moved || (!why && notes.length > 0);
+  note.textContent = notes.join(" "); note.className = `l-note ${warn ? "alert warn" : "hint"}${notes.length ? "" : " hidden"}`;
 }
 function syncLogins() { $$("#geTargets .target-row").forEach(syncLogin); }
 // What saving does about a target's login: null (nothing: none, or the saved one stays), {kind: "none"}
