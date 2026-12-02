@@ -1,5 +1,5 @@
 # tallygate agent: minimal Claude Code workspace. No route to the internet - all egress via egress-gw.
-FROM docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Claude Code: the version and the integrity hashes of its packages are in claude-code/package.json and
 # claude-code/package-lock.json (the single source; `npm ci` refuses a tarball with another hash). There is
