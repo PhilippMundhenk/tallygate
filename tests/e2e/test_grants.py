@@ -144,6 +144,26 @@ def test_a_grant_reaches_a_local_address_only_when_its_target_names_the_address(
     revoke(gateway, "lanhttp")
 
 
+def test_a_plain_http_grant_target_gets_stored_credentials_with_plain_http(gateway, upstream):
+    """#275: a local device that only speaks plain HTTP with Basic auth. The gateway sets the header, the agent
+    never has the secret, and what the agent sends itself is replaced."""
+    hp = f"lanecho.test:{upstream['lan']}"
+    gateway["api"].call("PUT", "/secrets/lan_basic", {"value": "dXNlcjpwYXNz"})
+    request_and_approve(gateway, "lanauth", "write")
+    own = {"Authorization": "Basic agent-own", "Cookie": "a=b"}
+    status, body = proxy_request(gateway["ports"]["http"], hp, "/jsonrpc", "POST", own)
+    assert status == 200 and json.loads(body)["auth"] == "Basic dXNlcjpwYXNz"
+    # by its address the device is not reachable, with or without the grant (#236), so nothing is added there
+    status, _ = proxy_request(gateway["ports"]["http"], f"127.0.0.2:{upstream['lan']}", "/jsonrpc", "POST", own)
+    assert status in (403, 502)
+    revoke(gateway, "lanauth")
+    # the same target without the flag: reachable, and the agent's own header passes as before, nothing is added
+    request_and_approve(gateway, "lanhttp", "write")
+    status, body = proxy_request(gateway["ports"]["http"], hp, "/jsonrpc", "POST", own)
+    assert status == 200 and json.loads(body)["auth"] == "Basic agent-own"
+    revoke(gateway, "lanhttp")
+
+
 def test_pinned_fingerprint_replaces_ca_and_hostname_checks(gateway, upstream):
     request_and_approve(gateway, "pinned", "read")
     status, _ = tls_request(gateway["ports"]["http"], f"pin.test:{upstream['https']}", "pin.test", gateway["ca"])

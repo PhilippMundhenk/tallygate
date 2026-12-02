@@ -94,7 +94,7 @@ def overview(gw: Gateway) -> dict:
                 "local": is_local(t.fixed()),  # the target names an address that is not public
                 "scheme": t.scheme,
                 "paths": None if t.scheme == "tcp" or t.paths == ["/*"] else t.paths,
-                "credentials": any(i["host"] == t.host for i in g.inject),
+                "credentials": bool(g.injects(t, t.host)),
                 "active": {"level": active[g.name].level, "expires": active[g.name].expires}
                 if g.name in active
                 else None,

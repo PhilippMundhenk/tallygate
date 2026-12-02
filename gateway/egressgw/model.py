@@ -274,7 +274,7 @@ class Access:
         lim = Limits(host=v.host, grant=g.name, https_only=t.scheme == "https", host_required=True, paths=t.paths)
         lim.read_level = a.level == "read"
         lim.repos = gw.github.applies(v.host)
-        rules = [i for i in g.inject if i["host"] == v.host and t.scheme == "https"]
+        rules = g.injects(t, v.host)  # https: the host's entries; plain http: only those with plain_http (#275)
         if rules or v.host in gw.inject_hosts:  # never forward the agent's own credentials to these hosts
             own = [i.get("header", "Authorization") for i in gw.inject if i["host"].lower().rstrip(".") == v.host]
             lim.strip = tuple(dict.fromkeys([*gw.strip_headers, *own, *(i["header"] for i in rules)]))

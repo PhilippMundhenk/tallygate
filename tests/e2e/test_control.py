@@ -132,7 +132,12 @@ def test_what_the_agent_can_reach_is_one_table(ui):
     assert rows["gh.test"]["credentials"] is True  # rule + added credentials
     assert rows["sec.test"]["grants"][0]["name"] == "sec" and rows["sec.test"]["grants"][0]["credentials"] is True
     lan = rows["lanecho.test"]
-    assert lan["access"] == "request" and {g["name"] for g in lan["grants"]} == {"lanhttp", "nolan"}
+    assert lan["access"] == "request" and {g["name"] for g in lan["grants"]} == {
+        "lanhttp",
+        "lanauth",
+        "nolan",
+    }
+    assert {g["name"]: g["credentials"] for g in lan["grants"]} == {"lanhttp": False, "lanauth": True, "nolan": False}
     # The separate "What the agent can reach" card was removed as redundant (#176); the reachability
     # the /api/gw/access view computes is to be folded into the one rules table (#177).
 
