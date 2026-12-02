@@ -210,3 +210,18 @@ def test_the_no_connection_hint_is_a_status_set_as_text():
     for banner in ("netBanner", "netBannerLog"):
         assert re.search(rf'<p id="{banner}" class="alert warn hidden" role="status">', INDEX)
     assert INDEX.index('id="netBanner"') < INDEX.index('id="tab-log"') < INDEX.index('id="netBannerLog"')
+
+
+def test_the_secrets_form_says_why_nothing_was_saved_and_how_to_replace_a_value():
+    """#278: a click on *Save secret* that silently does nothing looks like a secret that cannot be set."""
+    app = (STATIC / "app.js").read_text()
+    save = app[app.index('$("#secSave").onclick') :]
+    save = save[: save.index("});") + 3]
+    assert "if (!name || !value) return;" not in save  # the silent no-op
+    for message in ("Enter the name of the secret", "lower-case letters, digits and _", "Enter the value for"):
+        assert message in save
+    assert save.index("throw new Error") < save.index('gw("PUT"')  # checked before anything is sent
+    assert "value saved" in app and "Replace value" in app and "function secretForm(name)" in app
+    assert "Set ${m}" in app  # from a grant's missing secret straight to the form
+    html = (STATIC / "index.html").read_text()
+    assert "Saving under an existing name replaces the value" in html and 'id="secNameHint"' in html

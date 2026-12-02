@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **Secrets form in the web interface** (#278): *Save secret* did nothing, without a word, when the name or
+  the value was empty, and a wrong name gave a generic error. It now says what is missing or wrong. A saved
+  secret is listed with *value saved* and a *Replace value* button, and a grant's *Missing secret* notice has
+  a button that opens the form with the name filled in.
 - **Approval requests that never went away**: a request stayed in the list as "denied in 0 s" for ever when
   the program that caused it had given up before the approval timeout (for example `curl -m 20` against the
   default 60 s). The timeout only ran in the waiting connection, which was gone. Such requests also kept one

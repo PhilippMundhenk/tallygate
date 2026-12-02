@@ -256,11 +256,13 @@
 
     <details class="card"><summary>Secrets for credential injection</summary>
       <p class="hint">Write-only: a saved value can never be read back; use it in a header template as
-        <code>${name}</code>, e.g. <code>Bearer ${ha_token}</code>.</p>
+        <code>${name}</code>, e.g. <code>Bearer ${ha_token}</code>. To set a secret, enter its name and its
+        value and choose <b>Save secret</b>. Saving under an existing name replaces the value.</p>
       <div id="secretList"></div>
-      <div class="row"><label class="inline">Name <input id="secName" placeholder="a-z0-9_" autocomplete="off"></label>
+      <div class="row"><label class="inline">Name <input id="secName" placeholder="e.g. kodi_basic" autocomplete="off" aria-describedby="secNameHint"></label>
         <label class="inline">Value <input id="secValue" type="password" autocomplete="new-password"></label>
         <button id="secSave">Save secret</button></div>
+      <p class="hint" id="secNameHint">Name: lower-case letters, digits and <code>_</code>, as it is written in the header template.</p>
     </details>
   </section>
 

@@ -91,8 +91,12 @@ grants:
     max_ttl: 1h
 ```
 
-Store the referenced secrets (`ha_token`, `pve_token`) in the UI under **Grants → Secrets**. They are
-write-only.
+Store the referenced secrets (`ha_token`, `pve_token`) in the UI under **Grants → Secrets for credential
+injection**: enter the name exactly as it is written in the template (lower-case letters, digits and `_`) and
+the value, then *Save secret*. A grant that refers to a secret that is not saved yet says so on its card,
+with a *Set …* button that opens the form with the name filled in. Secrets are write-only: the list shows
+the names with *value saved*, never a value. *Replace value* on a row, or saving under the same name again,
+overwrites it.
 
 ### In the UI
 
