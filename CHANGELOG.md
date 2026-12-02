@@ -20,6 +20,10 @@ All notable changes to this project are documented here. The format follows
   it is accepted only in config-file grants, only for an exact target that names its address, and only if
   that address is not public. Without the flag nothing changes: no secret is ever sent over plain HTTP.
   [Grants: credentials over plain HTTP](docs/grants.md#credentials-over-plain-http), threat T59.
+- **Credentials of a grant are written as what they are** (#280): `basic: {username: …, password: "${secret}"}`
+  for Basic auth and `bearer: "${secret}"` for a bearer token. The gateway builds the header; the secret is
+  the plain password or token, and nothing is encoded by hand. `header` + `value` stays for everything else.
+  [How credentials are added](docs/grants.md#how-credentials-are-added).
 
 ### Changed
 - **Every option is documented, and CI checks it**: `docs/configuration.md` now also lists the settings of

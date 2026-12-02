@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gateway"))
 
+import base64
 import ipaddress
 import logging
 
@@ -15,6 +16,7 @@ from egressgw.grants import (
     GrantDef,
     Grants,
     Target,
+    auth_kind,
     clean_reason,
     internal_nets,
     own_sockets,
@@ -439,7 +441,12 @@ def test_plain_http_injection_is_accepted_only_for_a_fixed_address_in_your_own_n
     g = GrantDef.from_dict("kodi", KODI, "config")
     (t,) = g.targets
     assert g.inject == [
-        {"host": "kodi.lan", "header": "Authorization", "value": "Basic ${kodi_basic}", "plain_http": True}
+        {
+            "host": "kodi.lan",
+            "header": "Authorization",
+            "value": "Basic ${kodi_basic}",
+            "plain_http": True,
+        }
     ]
     assert g.injects(t, "kodi.lan") == g.inject and g.to_dict()["inject"] == g.inject
     assert "inject" not in g.summary() and "kodi_basic" not in str(g.summary())  # the agent sees none of it
@@ -511,3 +518,73 @@ def test_plain_http_injection_is_a_warning_in_the_log(tmp_path, caplog):
     with caplog.at_level(logging.WARNING, "egressgw"):
         Grants({"grants": {"ha": {k: v for k, v in HA.items()}}}, tmp_path)
     assert "plain HTTP" not in caplog.text
+
+
+# ---------------------------------------------------------------- how credentials are written (#280)
+HTTPS = {"targets": [{"host": "api.lan", "port": 443}], "levels": ["read"]}
+
+
+def inject_of(entry: dict) -> dict:
+    return GrantDef.from_dict("x", {**HTTPS, "inject": [{"host": "api.lan", **entry}]}, "config").inject[0]
+
+
+def test_basic_and_bearer_are_written_as_what_they_are_and_the_gateway_does_the_encoding(tmp_path):
+    """Nobody computes base64 by hand: the username and the password (a secret) are given, the header is built."""
+    from egressgw.store import Secrets, render
+
+    basic = inject_of({"basic": {"username": "kodi", "password": "${kodi_password}"}})
+    assert basic == {
+        "host": "api.lan",
+        "header": "Authorization",
+        "value": "Basic ${b64:kodi:${kodi_password}}",
+    }
+    assert auth_kind(basic) == "basic"
+    secrets = Secrets(tmp_path / "secrets.json")
+    assert render(basic["value"], secrets) is None  # the secret is not saved: no header at all
+    secrets.set("kodi_password", "p:a}s{s w\u00f6rd")  # a value may contain anything printable
+    assert render(basic["value"], secrets) == "Basic " + base64.b64encode("kodi:p:a}s{s w\u00f6rd".encode()).decode()
+    # the user name may be a secret too
+    secrets.set("kodi_user", "admin")
+    both = inject_of({"basic": {"username": "${kodi_user}", "password": "${kodi_password}"}})
+    assert base64.b64decode(render(both["value"], secrets)[6:]).decode().startswith("admin:p:a}")
+    bearer = inject_of({"bearer": "${ha_token}"})
+    assert (bearer["value"], auth_kind(bearer), bearer["header"]) == ("Bearer ${ha_token}", "bearer", "Authorization")
+    plain = inject_of({"header": "X-Api-Key", "value": "${nas_key}"})
+    assert (plain["value"], auth_kind(plain), plain["header"]) == ("${nas_key}", "header", "X-Api-Key")
+    g = GrantDef.from_dict("x", {**HTTPS, "inject": [{"host": "api.lan", "bearer": "${t}"}]}, "config")
+    assert GrantDef.from_dict("x", g.to_dict(), "config").inject == g.inject  # what is listed can be read again
+    assert inject_of({"value": "PVEAPIToken=${pve}"})["header"] == "Authorization"  # as before
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({}, "exactly one of basic, bearer or value"),
+        ({"basic": {"username": "u", "password": "p"}, "value": "x"}, "exactly one of basic, bearer or value"),
+        ({"bearer": "t", "value": "x"}, "exactly one of basic, bearer or value"),
+        ({"basic": {"username": "u"}}, "basic takes username and password"),
+        ({"basic": {"username": "u", "password": "p", "realm": "x"}}, "basic takes username and password"),
+        ({"basic": "u:p"}, "basic takes username and password"),
+        ({"basic": {"username": "a:b", "password": "p"}}, "cannot contain ':'"),
+        ({"basic": {"username": "a}b", "password": "p"}}, "cannot contain a brace as text"),
+        ({"basic": {"username": "u", "password": "p}x"}}, "cannot contain a brace as text"),
+        ({"basic": {"username": "u", "password": "${b64:x}"}}, "cannot contain a brace as text"),
+        ({"basic": {"username": "u", "password": 5}}, "password must be a text"),
+        ({"basic": {"username": "u\nv", "password": "p"}}, "username must be a text"),
+        ({"bearer": ["t"]}, "bearer must be a text"),
+        ({"bearer": "a\r\nX-Evil: 1"}, "bearer must be a text"),
+        ({"basic": {"username": "u", "password": "p"}, "header": "X-Auth"}, "basic sets the Authorization header"),
+        ({"bearer": "t", "header": "Cookie"}, "bearer sets the Authorization header"),
+    ],
+)
+def test_a_credential_entry_that_is_not_clear_is_refused(entry, message):
+    with pytest.raises(ValueError, match=message):
+        inject_of(entry)
+    with pytest.raises(ValueError, match="needs a host"):
+        GrantDef.from_dict("x", {**HTTPS, "inject": [{"bearer": "t"}]}, "config")
+
+
+def test_basic_auth_over_plain_http_for_a_local_device():
+    kodi = {**KODI, "inject": [{"host": "kodi.lan", "basic": {"username": "kodi", "password": "${kodi_password}"}, "plain_http": True}]}  # fmt: skip
+    g = GrantDef.from_dict("kodi", kodi, "config")
+    assert g.injects(g.targets[0], "kodi.lan")[0]["value"] == "Basic ${b64:kodi:${kodi_password}}"

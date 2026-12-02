@@ -29,7 +29,7 @@ agent:  granted: homeassistant (read) for 30 min
 | **approval** | Per level: `ask` (a human decides) or `auto` (granted at once, still logged and shown). A common choice is `read: auto, write: ask`. `auto` also applies while you are away or in quiet hours (see the notes below). |
 | **address** | Fixed IP for the target (*Fixed IP* in the UI): the gateway connects to this address instead of resolving the name. It is what lets a target with a name be a device on the local network, see [Local targets and name-only targets](#local-targets-and-name-only-targets). |
 | **tls_fingerprint** | SHA-256 of the service's certificate: lets the gateway trust a self-signed cert (Proxmox, a NAS, a router) **without** turning verification off. `tls_verify: false` exists (config-file grants only), but avoid it. |
-| **inject** | Header templates such as `Authorization: Bearer ${ha_token}`. The secret lives in the gateway, and the agent never sees it. On a host with an inject rule, the agent's own `Authorization`/`Cookie` (`inject_strip_headers`) are stripped. For exact-host `https` targets; for a plain-`http` device on your own network see [Credentials over plain HTTP](#credentials-over-plain-http). While a referenced secret is missing, the request goes out without the header. **Config-file grants only.** |
+| **inject** | The login the gateway adds to every request: Basic auth with a user name and a password, a bearer token, or any other header ([How credentials are added](#how-credentials-are-added)). The secret lives in the gateway, and the agent never sees it. On a host with an inject rule, the agent's own `Authorization`/`Cookie` (`inject_strip_headers`) are stripped. For exact-host `https` targets; for a plain-`http` device on your own network see [Credentials over plain HTTP](#credentials-over-plain-http). While a referenced secret is missing, the request goes out without the header. **Config-file grants only.** |
 | **default_ttl / max_ttl** | How long an approval lasts (1 min … 7 days). The agent may ask for less or more; the duration is capped at `max_ttl`. |
 
 Defaults and limits:
@@ -50,7 +50,8 @@ Defaults and limits:
 - `tcp` targets take no `paths` and no TLS options, `http` targets no TLS options. A grant with only `tcp`
   targets cannot be `[read]`.
 - `address` must be an IP and needs an exact host (no wildcard).
-- An `inject` entry is `{host, header, value}`; `header` defaults to `Authorization`, and `host` must be an
+- An `inject` entry names a `host` and one way to log in: `basic`, `bearer`, or `header` + `value`
+  ([How credentials are added](#how-credentials-are-added)). The `host` must be an
   exact `https` target of the grant. With `plain_http: true` it applies to an exact `http` target instead
   ([Credentials over plain HTTP](#credentials-over-plain-http)).
 - A grant in the config file wins over a UI grant with the same name.
@@ -83,7 +84,7 @@ grants:
         tls_fingerprint: "AB:CD:…"       # openssl s_client -connect pve.lan:8006 </dev/null | openssl x509 -noout -fingerprint -sha256
     levels: [read]
     inject:
-      - {host: pve.lan, header: Authorization, value: "PVEAPIToken=${pve_token}"}
+      - {host: pve.lan, header: Authorization, value: "PVEAPIToken=${pve_token}"}   # Proxmox's own scheme
 
   kodi:
     description: Kodi JSON-RPC (plain HTTP with Basic auth)
@@ -91,8 +92,8 @@ grants:
       - {host: kodi.lan, address: 192.168.1.50, port: 8080, scheme: http, paths: ["/jsonrpc"]}
     levels: [write]
     inject:
-      # the secret kodi_basic holds base64("user:password"); it crosses your network unencrypted
-      - {host: kodi.lan, header: Authorization, value: "Basic ${kodi_basic}", plain_http: true}
+      # the secret kodi_password is the password as it is; it crosses your network unencrypted
+      - {host: kodi.lan, basic: {username: kodi, password: "${kodi_password}"}, plain_http: true}
 
   nas-ssh:
     description: SSH to the NAS
@@ -192,6 +193,25 @@ Earlier releases had a separate switch for local targets. It is gone; old files 
 Every removed key in one table: [configuration](configuration.md#removed-and-ignored-keys). What the upgrade
 does to `grants.yaml`: [operations](operations.md#upgrade-to-the-ordered-rule-list).
 
+### How credentials are added
+
+The gateway adds credentials as an **HTTP request header**, on every request that passes the grant's checks.
+It never changes the URL, the query string or the body, and it does not fill in login forms or keep cookies.
+There are three ways to write an `inject` entry, one per entry:
+
+| You write | The gateway sends | Save as the secret |
+|---|---|---|
+| `basic: {username: kodi, password: "${kodi_password}"}` | `Authorization: Basic …`, with the user name and the password encoded as Basic auth wants it | the password, as it is |
+| `bearer: "${ha_token}"` | `Authorization: Bearer <token>` | the token |
+| `header: X-Api-Key`, `value: "${nas_key}"` | that header with that value. `header` defaults to `Authorization`, for schemes of their own such as `value: "PVEAPIToken=${pve_token}"` | the key |
+
+`${name}` stands for a secret saved under *Grants → Secrets*; you choose the name. Nothing has to be encoded by
+hand. The user name of `basic` may be written out or be a secret too (`username: "${kodi_user}"`). While a
+secret is not saved, the request goes out without the header, and the grant's card says which one is missing.
+
+A service that wants its key in the URL (`?apikey=…`) or a login by form and cookie is not covered: the agent
+would see such a URL in redirects and error pages, and a session cookie would have to be kept by the gateway.
+
 ### Credentials over plain HTTP
 
 Some devices on a home network only speak plain HTTP and still want a login: Kodi's web server with Basic
@@ -201,11 +221,11 @@ such a target:
 
 ```yaml
 inject:
-  - {host: kodi.lan, header: Authorization, value: "Basic ${kodi_basic}", plain_http: true}
+  - {host: kodi.lan, basic: {username: kodi, password: "${kodi_password}"}, plain_http: true}
 ```
 
-For Basic auth the secret is the base64 of `user:password` (`printf 'user:password' | base64`), saved under
-*Grants → Secrets* like every other secret.
+Save the password under *Grants → Secrets* as `kodi_password`, as it is. The gateway builds the header
+([How credentials are added](#how-credentials-are-added)).
 
 **What it means.** The secret crosses the network unencrypted on every request, exactly as it does when your
 browser logs in to that device. Anyone who can read the traffic between the gateway and the device can read

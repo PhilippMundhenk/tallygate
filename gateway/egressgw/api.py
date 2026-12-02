@@ -671,12 +671,16 @@ def build_app(gw: Gateway) -> web.Application:
             if missing:
                 needed[d.name] = missing
         from egressgw.destinations import is_local
+        from egressgw.grants import auth_kind
 
         defs = []
         for d in g.defs.values():
             dd = d.to_dict()
             for t, td in zip(d.targets, dd["targets"], strict=True):
                 td["local"] = is_local(t.fixed())  # display only: the target names an address that is not public
+            # display only: how each inject entry authenticates (basic | bearer | header). The templates
+            # themselves hold secret NAMES, never values.
+            dd["inject_kinds"] = [auth_kind(i) for i in d.inject]
             defs.append(dd)
         return _json(
             {
