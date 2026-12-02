@@ -606,7 +606,7 @@ Back up the volumes (or the directories in `GATEWAY_DATA`, `CONTROL_DATA`, `AGEN
 
 | Volume | Contains | Sensitivity |
 |---|---|---|
-| `gateway-data` | policy (and its history, the `*.pre-0019` migration backups), UI grants, event log, **secrets (GitHub token)**, gateway CA private key | **high**: encrypt backups |
+| `gateway-data` | policy (and its history, the `*.pre-0019` migration backups), UI grants, event log, **secrets (GitHub token; `secrets.json`)**, **the logins of your UI grants (`grant-credentials.json`: passwords and tokens of your devices and services)**, gateway CA private key | **high**: encrypt backups |
 | `agent-home` | **Claude login**, settings, skills, git config | **high** |
 | `workspace` | your repositories | as your code |
 | `control-data` | session secret, UI password hash | medium |

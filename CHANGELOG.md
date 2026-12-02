@@ -18,6 +18,16 @@ All notable changes to this project are documented here. The format follows
   pending approvals". The gateway now ends them itself when their time is over.
 
 ### Added
+- **Logins in the grant editor** (#281): a grant you define in the UI can log in to its destination. Choose
+  per target *None*, *Basic auth* (user name and password), *Bearer token* or *Other header* and enter what
+  that needs; no secret names, no templates, nothing to encode by hand. The gateway adds the login to the
+  agent's requests through that grant and removes what the agent sent itself; the agent never sees it. A
+  saved login shows as *basic auth as …, password saved* with *Replace login* and *Remove login*, never as a
+  value. For a device on your own network that only speaks plain HTTP, tick *Send the login unencrypted over
+  plain HTTP* (only offered for a target that names a local address). New route
+  `PUT /destinations/grant/{name}/login`; the logins are kept in `grant-credentials.json` in the gateway's
+  data volume, so include it in backups like `secrets.json`. The *Secrets* section is now labelled as what it
+  is: for grants from the config file. [Logins in the UI](docs/grants.md#logins-in-the-ui), ADR-0020.
 - **Credentials for plain-HTTP devices in a grant** (#275): `plain_http: true` on an `inject` entry lets the
   gateway set a stored secret on an `http` grant target, for devices on your own network that have no `https`
   but want a login (Kodi's web server with Basic auth). The secret then crosses the network unencrypted, so
@@ -28,6 +38,18 @@ All notable changes to this project are documented here. The format follows
   for Basic auth and `bearer: "${secret}"` for a bearer token. The gateway builds the header; the secret is
   the plain password or token, and nothing is encoded by hand. `header` + `value` stays for everything else.
   [How credentials are added](docs/grants.md#how-credentials-are-added).
+
+### Security
+- **A login entered in the UI can only go to the destination it was entered for** (#281). Credentials in
+  grants used to be config-file only, so that a stolen UI session or API token could not send a stored secret
+  to a host of its choosing (threat T34). That still holds: a UI grant cannot use `inject` or name a stored
+  secret, and a login is not a reference but the text you typed, sent as it is (`${github_token}` as a value
+  is those characters). Each login is stored bound to its target (grant, host, port, type, fixed IP, pinned
+  certificate) and added only there. Changing one of these, removing the target, deleting the grant, an
+  import that changes the target, or a config-file grant that takes over the name discards the login: it has
+  to be entered again. Values are write-only in every API answer and in the log; setting, replacing, removing
+  and discarding a login is logged with who did it. Header names that route or frame a request, control
+  characters and line breaks are refused. What a UI session can still do with it is in the threat model, T60.
 
 ### Changed
 - **Every option is documented, and CI checks it**: `docs/configuration.md` now also lists the settings of

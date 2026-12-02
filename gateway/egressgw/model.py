@@ -83,13 +83,21 @@ class Limits:
     repos: bool = False  # the repository limits of github_repos apply
     strip: tuple[str, ...] = ()  # the agent's own headers that are removed
     add: tuple[tuple[str, str], ...] = ()  # (header, value template) added after stripping
+    add_literal: tuple[tuple[str, str], ...] = ()  # (header, value) added as it is: never rendered as a template
     add_needs_https_host: bool = False  # add only over TLS and only if the Host is the destination
 
     @property
     def any(self) -> bool:
         """True if single requests have to be looked at: the connection is intercepted."""
         return bool(
-            self.grant or self.paths or self.read_level or self.no_writes or self.repos or self.strip or self.add
+            self.grant
+            or self.paths
+            or self.read_level
+            or self.no_writes
+            or self.repos
+            or self.strip
+            or self.add
+            or self.add_literal
         )
 
 
@@ -275,10 +283,15 @@ class Access:
         lim.read_level = a.level == "read"
         lim.repos = gw.github.applies(v.host)
         rules = g.injects(t, v.host)  # https: the host's entries; plain http: only those with plain_http (#275)
-        if rules or v.host in gw.inject_hosts:  # never forward the agent's own credentials to these hosts
+        # the login of a UI grant, bound to exactly this target (#281): its text is sent as it is
+        login = gw.grants.login_for(g, t, v.host)
+        literal = (login.header_value(),) if login else ()
+        if rules or literal or v.host in gw.inject_hosts:  # never forward the agent's own credentials there
             own = [i.get("header", "Authorization") for i in gw.inject if i["host"].lower().rstrip(".") == v.host]
-            lim.strip = tuple(dict.fromkeys([*gw.strip_headers, *own, *(i["header"] for i in rules)]))
+            added = [*(i["header"] for i in rules), *(h for h, _ in literal)]
+            lim.strip = tuple(dict.fromkeys([*gw.strip_headers, *own, *added]))
             lim.add = tuple((i["header"], i["value"]) for i in rules)
+            lim.add_literal = literal
         return lim
 
     def limits(self, v: Verdict, now: float | None = None) -> Limits:
@@ -380,6 +393,7 @@ class Access:
                 value = render(template, self.gw.secrets)
                 if value is not None:  # secret not configured: the request goes out without credentials
                     out.add.append((header, value))
+        out.add.extend(lim.add_literal)  # a UI grant's login: no template, no secret name, the text as entered
         return out
 
 

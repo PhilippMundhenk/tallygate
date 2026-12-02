@@ -31,6 +31,7 @@ from pathlib import Path
 import yaml
 
 from egressgw import destinations
+from egressgw.logins import Login, Logins, http_problem, make_login, target_key
 from egressgw.policy import ip_addr, is_ip, locked_reason, valid_hostname
 from egressgw.store import atomic_write
 
@@ -233,10 +234,12 @@ class GrantDef:
         if not 60 <= self.default_ttl <= self.max_ttl <= MAX_TTL:
             raise ValueError(f"grant {self.name}: need 1m <= default_ttl <= max_ttl <= 7d")
         if self.source != "config" and (self.inject or any(not t.tls_verify for t in self.targets)):
-            # A UI session or the API token must not be able to send stored secrets to a host of its choosing.
+            # A UI session or the API token must not be able to send stored secrets to a host of its choosing
+            # (T34). What a UI grant can have is a login that is bound to its target (logins.py, #281).
             raise ValueError(
-                f"grant {self.name}: credential injection and tls_verify: false are only allowed in grants "
-                "from the gateway config file"
+                f"grant {self.name}: credential injection (`inject`, stored secrets) and tls_verify: false are "
+                "only allowed in grants from the gateway config file. A grant defined in the UI takes a login per "
+                "target instead (grant editor: Login)"
             )
         if self.levels == ["read"] and all(t.scheme == "tcp" for t in self.targets):
             raise ValueError(f"grant {self.name}: tcp targets cannot be read-only (no protocol visibility)")
@@ -490,6 +493,11 @@ def _lan_notes(where: str, targets: list[tuple[str, dict]]) -> None:
 class Grants:
     def __init__(self, config: dict, data_dir: Path) -> None:
         self.ui_path = data_dir / "grants.yaml"
+        # Logins of UI grants, each bound to the target it was entered for (#281, logins.py). Whatever changes
+        # the definitions ends in `save_ui`, which discards the logins whose target is not there any more.
+        self.logins = Logins(data_dir / "grant-credentials.json")
+        self.on_login_discard = None  # set by the Gateway once it can record events: fn(login, why)
+        self.login_discards: list[tuple[Login, str]] = []  # discarded before that (at start)
         # Locked (ADR-0019): the stack's own networks and the gateway's own listeners are never reachable,
         # through a grant or anything else. The Gateway attaches them to the policy, which checks them before
         # the rule list; they are kept here because they come from the environment, as the grants do.
@@ -553,6 +561,9 @@ class Grants:
                 _lan_notes(str(self.ui_path), lan)
                 self.save_ui()
                 log.warning("migrated %s (the old file is kept next to it as *.pre-0014 / *.pre-0019)", self.ui_path)
+        # at start: a login whose grant or target is gone (deleted or edited while the gateway was stopped, a
+        # UI grant that did not load, a config-file grant that took the name over) is discarded, not kept around
+        self._reconcile_logins()
         self.active: dict[str, Active] = {}
         self.requests: dict[str, GrantRequest] = {}
         # Set by the emergency stop, cleared by the next mode change: while set, "auto" levels need a human.
@@ -614,6 +625,71 @@ class Grants:
     def save_ui(self) -> None:
         ui = {n: g for n, g in self.defs.items() if g.source == "ui"}
         atomic_write(self.ui_path, yaml.safe_dump(destinations.grants_to_file(ui), sort_keys=False))
+        self._reconcile_logins()  # every write of the definitions: a login never outlives its target
+
+    # ---------------------------------------------------------------- logins of UI grants (#281)
+    def _reconcile_logins(self) -> None:
+        for login, why in self.logins.reconcile(self.defs):
+            log.warning("grant %s: login for %s discarded: %s", login.grant, login.label(), why)
+            if self.on_login_discard:
+                self.on_login_discard(login, why)
+            else:
+                self.login_discards.append((login, why))
+
+    def login_for(self, g: GrantDef, t: Target, host: str) -> Login | None:
+        """The login that is added to a request to `host` on a connection carried by target `t` of grant `g`,
+        or None. Only for a grant defined in the UI, only on the exact target the login is bound to (never
+        through a wildcard target, never on tcp), and over plain http only where it was confirmed for a target
+        that still names an address that is not public."""
+        if g.source != "ui" or t.scheme not in ("https", "http") or t.host.startswith("*."):
+            return None
+        if not host_match(t.host, host):
+            return None
+        login = self.logins.get(g.name, t)
+        if login is None or (t.scheme == "http" and (not login.plain_http or http_problem(t))):
+            return None
+        return login
+
+    def set_login(self, name: str, body: dict, by: str = "") -> tuple[Target, Login | None, Login | None]:
+        """Set, replace or remove (`login: null` or `kind: none`) the login of one target of a UI grant. The
+        target is named as it is defined now: {host, port, scheme, address}. Returns (target, new, old)."""
+        g = self.defs[name]
+        if g.source != "ui":
+            raise ValueError(f"grant {name} is defined in the config file: its credentials are `inject` entries there")
+        if not isinstance(body, dict) or set(body) - {"target", "login"} or not isinstance(body.get("target"), dict):
+            raise ValueError("expected {target: {host, port, scheme, address}, login: {kind, ...}}")
+        t = self._login_target(g, body["target"])
+        spec = body.get("login")
+        if spec is None or spec == {"kind": "none"}:
+            return t, None, self.logins.remove(name, t)
+        new = make_login(g, t, spec, by)
+        return t, new, self.logins.put(new)
+
+    @staticmethod
+    def _login_target(g: GrantDef, d: dict) -> Target:
+        unknown = set(d) - {"host", "port", "scheme", "address"}
+        if unknown:
+            raise ValueError(f"login: unknown target fields {sorted(unknown)}")
+        try:
+            probe = Target(
+                host=str(d["host"]).strip().lower().rstrip("."),
+                port=int(d["port"]),
+                scheme=str(d.get("scheme", "https")).lower(),
+                address=str(d["address"]).strip() if d.get("address") else None,
+            )
+            want = target_key(g.name, probe)
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(
+                "login: the target needs host, port, scheme and its fixed address, if it has one"
+            ) from None
+        for t in g.targets:
+            if target_key(g.name, t) == want:
+                return t
+        raise ValueError(
+            f"grant {g.name} has no target {probe.scheme}://{probe.host}:{probe.port}"
+            + (f" at {probe.address}" if probe.address else "")
+            + ": save the grant with this target first"
+        )
 
     def check_ui(self, name: str, d: dict) -> GrantDef:
         """Validate a UI grant definition without storing it. A target that names a locked address is refused

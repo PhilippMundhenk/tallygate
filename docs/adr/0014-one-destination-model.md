@@ -146,6 +146,12 @@ never:
 > address rule (or a grant target that names the address) and can be done from the UI. What stays file-only is
 > what can hand out secrets: `credentials` and `tls.verify: false`. The stack itself is locked for everyone.
 
+> **Amended by [ADR-0020](0020-logins-of-ui-grants-bound-to-their-target.md) (2026-12-02):** `credentials`
+> that refer to stored secrets stay file-only, unchanged. A grant defined in the UI can additionally have a
+> *login* per target that is entered in the UI. It is not a property of the destination entry: it is kept
+> apart, bound to the target it was entered for, and discarded when that target changes, so the reason for
+> this section (a UI session must not send a stored secret to a host of its choosing) still holds.
+
 Properties that can hand out secrets or open the local network are accepted **only from the read-only
 config file**: `credentials`, `lan`, `tls.verify: false`, and `never` entries that are removed or narrowed.
 The API and the UI can add entries and narrow existing ones (`methods: read`, fewer paths, shorter time).

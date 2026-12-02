@@ -212,6 +212,51 @@ def test_the_no_connection_hint_is_a_status_set_as_text():
     assert INDEX.index('id="netBanner"') < INDEX.index('id="tab-log"') < INDEX.index('id="netBannerLog"')
 
 
+def test_the_grant_editor_asks_for_a_login_by_kind_and_never_for_a_secret_name():
+    """#281: the editor offers None / Basic auth / Bearer token / Other header per target and the fields of the
+    choice. Text-level checks of the script and the markup; the form is not run in a browser here."""
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    start, end = js.index("/* ---------------- login of a grant target"), js.index("function closeGrantEditor")
+    block = js[start:end]
+    for label in ('none: "None"', "Basic auth (user name and password)", "Bearer token", "Other header"):
+        assert label in block, label
+    # every value field is a password field that the browser neither fills in nor offers to remember
+    for cls in ("l-pass", "l-token", "l-hvalue"):
+        assert f'<input class="{cls}" type="password" autocomplete="new-password">' in block, cls
+    assert len(re.findall(r'type="password"', block)) == 3
+    for cls in ("l-user", "l-hname"):
+        assert re.search(rf'<input class="{cls}"[^>]*autocomplete="off"', block), cls
+    # a saved login is shown by its kind, with Replace and Remove; its value is nowhere to show
+    for text in ('"password saved"', '"token saved"', '"value saved"', "Replace login", "Remove login", "Keep login"):
+        assert text in block, text
+    assert "basic auth as ${l.username}" in block and "(plain HTTP, unencrypted)" in block
+    # plain HTTP: an explicit confirmation with the reason, and only for an address on the own network
+    assert "Send the login unencrypted over plain HTTP" in block
+    assert "Anyone on the network path can read a login that is sent over HTTP" in block
+    assert "is not an address on your own network" in block and "function localAddress(v)" in block
+    # a changed target: said before saving that the login goes
+    assert "It is removed when you save: enter it again for this destination" in block
+    # no secret names, no templates, no encoding in the browser, nothing kept in the browser
+    for banned in ("btoa(", "b64", "localStorage", "sessionStorage", "/secrets", "inject", "${name}"):
+        assert banned not in block, banned
+    assert "btoa(" not in js
+    # saving: logins are checked before the grant is saved, then sent to the one login route, by target
+    save = js[js.index('$("#geSave").onclick') : js.index("async function loadSecrets")]
+    assert save.index("rows.map(loginChange)") < save.index("/destinations/grant/${encodeURIComponent(name)}`, body")
+    assert "/destinations/grant/${encodeURIComponent(name)}/login`, { target, login }" in save
+    assert "closeGrantEditor()" in save and '$("#geLogins").innerHTML = ""' in js  # what was typed is dropped
+    # the grant card and the approval card say how each target logs in
+    assert "loginText(t.login)" in js[js.index("function grantTargets") : js.index("function renderGrantRequests")]
+    # markup: the Login section sits with the simple form, above Advanced; help in the usual place
+    assert INDEX.index('id="geSimple"') < INDEX.index('<div id="geLogins">') < INDEX.index('<details id="geAdvanced"')
+    assert '<p id="loginsError" class="alert bad hidden" role="alert">' in INDEX
+    assert "How does a login work, and where is it kept?" in INDEX and "docs/grants.md#logins-in-the-ui" in INDEX
+    assert "Secrets for grants from the config file" in INDEX
+    assert "a UI session must not be able to send stored secrets" not in INDEX  # the old "config file only" hint
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert ".login-row{" in css
+
+
 def test_the_secrets_form_says_why_nothing_was_saved_and_how_to_replace_a_value():
     """#278: a click on *Save secret* that silently does nothing looks like a secret that cannot be set."""
     app = (STATIC / "app.js").read_text()

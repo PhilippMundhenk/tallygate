@@ -196,8 +196,13 @@ For access the agent should ask for each time, especially services on your home 
 named bundles of destinations with read/write levels, paths, credentials and a duration. The agent requests
 them (`tallygate request homeassistant --write --reason "…"`). Grant requests appear at the top of
 **Approvals** and in Telegram/Matrix, where you can approve, approve read-only, or deny. The **Grants** tab
-lists definitions and active grants (with *Revoke*), has an editor for UI-defined grants, and holds the
-write-only secrets used for credential injection. *Activate read* / *Activate write* on a definition
+lists definitions and active grants (with *Revoke*) and has an editor for UI-defined grants. In the editor
+you choose per target how the destination is logged in to (*None*, *Basic auth*, *Bearer token*, *Other
+header*) and enter the user name, password or token there; the gateway keeps the login for that target only,
+shows it afterwards as *password saved* with *Replace login* and *Remove login*, and discards it when the
+target's host, port, type, fixed IP or pinned certificate changes
+([Logins in the UI](grants.md#logins-in-the-ui)). The *Secrets* section at the bottom is for grants from the
+config file only. *Activate read* / *Activate write* on a definition
 activates the grant yourself for its default duration, without a request from the agent. Full guide:
 [grants.md](grants.md).
 

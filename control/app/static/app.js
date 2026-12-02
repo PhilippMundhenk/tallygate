@@ -520,7 +520,7 @@ async function loadGrants() {
   renderGrantRequests(); renderGrants();
 }
 function grantTargets(d) {
-  return d.targets.map((t) => `<code>${esc(t.scheme)}://${esc(t.host)}:${esc(t.port)}${t.paths && t.paths.join(",") !== "/*" ? esc(" " + t.paths.join(",")) : ""}</code>${t.address ? ` <span class="muted">at ${esc(t.address)}</span>` : ""}${t.local ? ' <span class="tag">local</span>' : ""}`).join("<br>");
+  return d.targets.map((t) => `<code>${esc(t.scheme)}://${esc(t.host)}:${esc(t.port)}${t.paths && t.paths.join(",") !== "/*" ? esc(" " + t.paths.join(",")) : ""}</code>${t.address ? ` <span class="muted">at ${esc(t.address)}</span>` : ""}${t.local ? ' <span class="tag">local</span>' : ""}${t.login ? ` <span class="muted">· login: ${esc(loginText(t.login))}</span>` : ""}`).join("<br>");
 }
 function renderGrantRequests() {
   syncCards($("#grantReqList"), grants.requests, grantRequestCard);
@@ -562,6 +562,8 @@ function renderGrants() {
     });
     el.appendChild(b); act.appendChild(el);
   }
+  // the file with the logins of the grants could not be read: none is added, and they have to be entered again
+  $("#loginsError").classList.toggle("hidden", !grants.logins_error);
   const defs = $("#grantDefs"); defs.innerHTML = "";
   for (const d of grants.defs) {
     const missing = grants.missing_secrets[d.name] || [];
@@ -614,9 +616,141 @@ function targetRow(t = { scheme: "https", host: "", port: 443, paths: ["/*"] }) 
   $(".t-scheme", row).value = t.scheme; $(".t-host", row).value = t.host; $(".t-port", row).value = t.port;
   $(".t-paths", row).value = (t.paths || ["/*"]).join(", ");
   $(".t-address", row).value = t.address || ""; $(".t-fp", row).value = t.tls_fingerprint || "";
-  $(".t-del", row).onclick = () => row.remove();
+  $(".t-del", row).onclick = () => { row._loginEl.remove(); row.remove(); };
+  // The login of this target (#281): what is saved (its kind, never a value), and what the saved login is
+  // bound to. A target that is changed in one of these loses its login when the grant is saved.
+  row._login = t.login || null; row._mode = row._login ? "keep" : "edit";
+  row._origKey = targetKey(row); row._origLabel = targetLabel(row);
+  row._loginEl = loginBlock(row);
   return row;
 }
+function addTarget(t) {
+  const row = targetRow(t); $("#geTargets").appendChild(row); $("#geLogins").appendChild(row._loginEl);
+  syncLogins(); return row;
+}
+
+/* ---------------- login of a grant target (#281) ---------------- */
+// Entered here, sent once to the gateway, kept there bound to the target, never read back. No secret names,
+// no templates, no encoding by hand: the fields follow the kind.
+const LOGIN_KINDS = { none: "None", basic: "Basic auth (user name and password)", bearer: "Bearer token", header: "Other header" };
+const LOGIN_SAVED = { basic: "password saved", bearer: "token saved", header: "value saved" };
+function loginText(l) {
+  const what = l.kind === "basic" ? `basic auth as ${l.username}` : l.kind === "bearer" ? "bearer token" : `header ${l.header}`;
+  return what + (l.plain_http ? " (plain HTTP, unencrypted)" : "");
+}
+function targetLabel(row) {
+  return `${$(".t-scheme", row).value}://${$(".t-host", row).value.trim() || "…"}:${$(".t-port", row).value}`;
+}
+function targetKey(row) {
+  return [$(".t-scheme", row).value, $(".t-host", row).value.trim().toLowerCase().replace(/\.$/, ""), Number($(".t-port", row).value),
+    $(".t-address", row).value.trim().toLowerCase(), $(".t-fp", row).value.trim().replace(/:/g, "").toLowerCase()].join("|");
+}
+// A hint for the form only (the gateway decides): an IP address that is not a public one.
+function localAddress(v) {
+  v = v.trim().replace(/^\[|\]$/g, "").toLowerCase();
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(v);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return v === "::1" || /^f[cd][0-9a-f]{2}:/.test(v) || /^fe[89ab][0-9a-f]:/.test(v);
+}
+function loginBlock(row) {
+  const el = document.createElement("div"); el.className = "login-row"; el.setAttribute("role", "group");
+  el.innerHTML = `<code class="l-target"></code> <span class="l-saved muted"></span>
+    <button type="button" class="small ghost l-replace">Replace login</button>
+    <button type="button" class="small ghost l-remove">Remove login</button>
+    <button type="button" class="small ghost l-keep">Keep login</button>
+    <div class="l-form">
+      <label>Login <select class="l-kind">${Object.entries(LOGIN_KINDS).map(([v, text]) => `<option value="${v}">${esc(text)}</option>`).join("")}</select></label>
+      <label class="l-f l-basic">User name <input class="l-user" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label class="l-f l-basic">Password <input class="l-pass" type="password" autocomplete="new-password"></label>
+      <label class="l-f l-bearer">Token <input class="l-token" type="password" autocomplete="new-password"></label>
+      <label class="l-f l-header">Header name <input class="l-hname" placeholder="X-Api-Key" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label class="l-f l-header">Value <input class="l-hvalue" type="password" autocomplete="new-password"></label>
+      <label class="l-plain"><input type="checkbox" class="l-plain-ok"> Send the login unencrypted over plain HTTP</label>
+    </div>
+    <p class="hint l-note hidden" role="status"></p>`;
+  // the note says why the choice is disabled or what happens on save: tied to the select for screen readers
+  const note = $(".l-note", el); note.id = "ln-" + Math.random().toString(36).slice(2);
+  $(".l-kind", el).setAttribute("aria-describedby", note.id);
+  const saved = row._login;
+  $(".l-replace", el).onclick = () => {
+    row._mode = "edit"; $(".l-kind", el).value = saved.kind;
+    $(".l-user", el).value = saved.username || ""; $(".l-hname", el).value = saved.header || "";
+    syncLogins(); $(saved.kind === "basic" ? ".l-pass" : saved.kind === "bearer" ? ".l-token" : ".l-hvalue", el).focus();
+  };
+  $(".l-remove", el).onclick = () => { row._mode = "edit"; $(".l-kind", el).value = "none"; syncLogins(); $(".l-keep", el).focus(); };
+  $(".l-keep", el).onclick = () => {
+    row._mode = "keep"; $$(".l-form input", el).forEach((i) => { if (i.type === "checkbox") i.checked = false; else i.value = ""; });
+    syncLogins(); $(".l-replace", el).focus();
+  };
+  return el;
+}
+// Shows each target's login as it is now: the saved one (kind only), the fields of the chosen kind, and why a
+// login is not possible or will be removed. Runs after every change in the editor.
+function syncLogin(row) {
+  const el = row._loginEl, saved = row._login, scheme = $(".t-scheme", row).value, host = $(".t-host", row).value.trim();
+  const moved = !!saved && targetKey(row) !== row._origKey, here = !!saved && !moved, keep = here && row._mode === "keep";
+  const kind = $(".l-kind", el), label = targetLabel(row), notes = [];
+  $(".l-target", el).textContent = label; el.setAttribute("aria-label", `Login for ${label}`);
+  const ip = $(".t-address", row).value.trim() || (/^[\d.]+$/.test(host) || host.includes(":") ? host : "");
+  let why = "";
+  if (scheme === "tcp") why = "Raw TCP passes through as it is: no login can be added.";
+  else if (host.startsWith("*.")) why = "A login needs an exact host, not a wildcard.";
+  else if (scheme === "http" && !ip) why = "Over HTTP a login travels unencrypted. That is only possible for a device on your own network: enter its IP address as the host, or as the fixed IP under Advanced options.";
+  else if (scheme === "http" && !localAddress(ip)) why = `Over HTTP a login travels unencrypted, and ${ip} is not an address on your own network. Use HTTPS for this destination.`;
+  kind.disabled = !!why; if (why && !keep) kind.value = "none";
+  if (moved) notes.push(`The saved login (${loginText(saved)}) was entered for ${row._origLabel}. It is removed when you save: enter it again for this destination, or leave None.`);
+  if (why) notes.push(why);
+  else if (scheme === "http" && kind.value !== "none" && !keep) notes.push("Anyone on the network path can read a login that is sent over HTTP. Use one that is only good for this device.");
+  $(".l-saved", el).textContent = !here ? "" : keep ? `${loginText(saved)} · ${LOGIN_SAVED[saved.kind]}`
+    : `${loginText(saved)} · ${kind.value === "none" ? "removed" : "replaced"} when you save`;
+  $(".l-replace", el).classList.toggle("hidden", !keep); $(".l-remove", el).classList.toggle("hidden", !keep);
+  $(".l-keep", el).classList.toggle("hidden", !here || keep);
+  $(".l-form", el).classList.toggle("hidden", keep);
+  $$(".l-f", el).forEach((f) => f.classList.toggle("hidden", !f.classList.contains("l-" + kind.value)));
+  $(".l-plain", el).classList.toggle("hidden", scheme !== "http" || kind.value === "none");
+  // a warning when a login is lost or travels unencrypted; plain information when the target just takes none
+  const note = $(".l-note", el), warn = moved || (!why && notes.length > 0);
+  note.textContent = notes.join(" "); note.className = `l-note ${warn ? "alert warn" : "hint"}${notes.length ? "" : " hidden"}`;
+}
+function syncLogins() { $$("#geTargets .target-row").forEach(syncLogin); }
+// What saving does about a target's login: null (nothing: none, or the saved one stays), {kind: "none"}
+// (remove the saved one) or the new login. Throws with what is missing, before anything is saved.
+function loginChange(row) {
+  const el = row._loginEl, saved = row._login, here = !!saved && targetKey(row) === row._origKey;
+  if (here && row._mode === "keep") return null;
+  const kind = $(".l-kind", el).value, label = targetLabel(row);
+  if (kind === "none") return here ? { kind: "none" } : null;  // a changed target has lost its login on the gateway already
+  const need = (sel, what) => {
+    const v = $(sel, el).value;
+    if (!v.trim()) { $(sel, el).focus(); throw new Error(`Login for ${label}: enter the ${what}`); }
+    return v;
+  };
+  const login = { kind };
+  if (kind === "basic") {
+    login.username = need(".l-user", "user name").trim();
+    if (login.username.includes(":")) { $(".l-user", el).focus(); throw new Error(`Login for ${label}: a user name cannot contain a colon`); }
+    login.password = need(".l-pass", "password");
+  } else if (kind === "bearer") login.token = need(".l-token", "token").trim();
+  else {
+    login.header = need(".l-hname", "header name").trim();
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(login.header)) { $(".l-hname", el).focus(); throw new Error(`Login for ${label}: a header name has letters, digits and - only`); }
+    login.value = need(".l-hvalue", "value").trim();
+  }
+  if ($(".t-scheme", row).value === "http") {
+    if (!$(".l-plain-ok", el).checked) { $(".l-plain-ok", el).focus(); throw new Error(`Login for ${label}: tick "Send the login unencrypted over plain HTTP" to confirm it, or choose None`); }
+    login.plain_http = true;
+  }
+  return login;
+}
+function closeGrantEditor() {
+  $("#grantEditor").classList.add("hidden");
+  $("#geTargets").innerHTML = ""; $("#geLogins").innerHTML = "";  // what was typed does not stay in the page
+}
+$("#grantEditor").addEventListener("input", syncLogins);
+$("#grantEditor").addEventListener("change", syncLogins);
 // The simple form (#121): address, type, access, duration, local network. It writes into the controls under
 // "Advanced", which are what is saved; changes made there are shown back in the simple form.
 const GE_PORTS = { https: 443, http: 80 };
@@ -637,8 +771,7 @@ function grantSimpleToAdvanced() {
   const a = parseGrantAddress($("#geAddr").value);
   if (a.scheme) $("#geKind").value = a.scheme in GE_PORTS ? a.scheme : "tcp";  // ssh://, postgres://, ...
   const kind = $("#geKind").value;
-  if (!$("#geTargets .target-row")) $("#geTargets").appendChild(targetRow());
-  const row = $("#geTargets .target-row");
+  const row = $("#geTargets .target-row") || addTarget();
   $(".t-scheme", row).value = kind; $(".t-host", row).value = a.host;
   $(".t-port", row).value = a.port || GE_PORTS[kind] || (a.scheme === "ssh" ? 22 : "");
   if (kind !== "tcp" && a.path && a.path !== "/") $(".t-paths", row).value = a.path.endsWith("/") ? `${a.path}*` : `${a.path}, ${a.path}/*`;
@@ -650,6 +783,7 @@ function grantSimpleToAdvanced() {
     : full ? "Full access: every request method — the agent can change things. You can still approve read-only each time."
       : "Read-only: GET, HEAD and OPTIONS only — the agent can look but not change anything.";
   $("#geTtl").value = $("#geDur").value; $("#geMaxTtl").value = $("#geDur").value;
+  syncLogins();
 }
 function grantAdvancedToSimple() {
   const rows = $$("#geTargets .target-row"), row = rows[0];
@@ -681,19 +815,20 @@ function openGrantEditor(d) {
   $("#geRead").checked = d ? d.levels.includes("read") : true; $("#geWrite").checked = d ? d.levels.includes("write") : false;
   $("#geApprRead").value = d?.approval?.read || "ask"; $("#geApprWrite").value = d?.approval?.write || "ask";
   $("#geTtl").value = d ? d.default_ttl : "1h"; $("#geMaxTtl").value = d ? d.max_ttl : "4h";
-  $("#geTargets").innerHTML = ""; (d ? d.targets : [undefined]).forEach((t) => $("#geTargets").appendChild(targetRow(t)));
+  $("#geTargets").innerHTML = ""; $("#geLogins").innerHTML = ""; (d ? d.targets : [undefined]).forEach((t) => addTarget(t));
   if (!d) { $("#geAddr").value = ""; $("#geKind").value = "https"; $("#geAccess").value = "read"; $("#geDur").value = "1h"; grantSimpleToAdvanced(); }
   $("#geAdvanced").open = grantAdvancedToSimple();  // open "Advanced" when the grant uses more than the simple form shows
   ed.scrollIntoView({ behavior: "smooth" });
 }
 $("#grantNew").onclick = () => openGrantEditor(null);
-$("#geAddTarget").onclick = () => $("#geTargets").appendChild(targetRow());
-$("#geCancel").onclick = () => $("#grantEditor").classList.add("hidden");
+$("#geAddTarget").onclick = () => addTarget();
+$("#geCancel").onclick = closeGrantEditor;
 $("#geSave").onclick = guard(async () => {
   const name = $("#geName").value.trim();
   const levels = [["read", "#geRead"], ["write", "#geWrite"]].filter(([, id]) => $(id).checked).map(([l]) => l);
   const approval = {}; if (levels.includes("read")) approval.read = $("#geApprRead").value; if (levels.includes("write")) approval.write = $("#geApprWrite").value;
-  const targets = $$("#geTargets .target-row").map((r) => {
+  const rows = $$("#geTargets .target-row");
+  const targets = rows.map((r) => {
     const t = { scheme: $(".t-scheme", r).value, host: $(".t-host", r).value.trim(), port: Number($(".t-port", r).value) };
     if (t.scheme !== "tcp") t.paths = $(".t-paths", r).value.split(",").map((x) => x.trim()).filter(Boolean);
     if ($(".t-address", r).value.trim()) t.address = $(".t-address", r).value.trim();
@@ -701,8 +836,20 @@ $("#geSave").onclick = guard(async () => {
     return t;
   });
   const body = { description: $("#geDesc").value.trim(), levels, approval, default_ttl: $("#geTtl").value.trim(), max_ttl: $("#geMaxTtl").value.trim(), targets };
+  const logins = rows.map(loginChange);  // checked first: nothing is saved while a login is incomplete
   await gw("PUT", `/destinations/grant/${encodeURIComponent(name)}`, body);
-  $("#grantEditor").classList.add("hidden"); toast(`Grant ${name} saved`); await loadGrants();
+  // The grant is saved (a target that changed has lost its login there). Now each login that was entered
+  // or removed, addressed by its target as it is saved; the gateway binds it to exactly that target.
+  for (const [i, login] of logins.entries()) {
+    if (!login) continue;
+    const t = targets[i], target = { host: t.host, port: t.port, scheme: t.scheme };
+    if (t.address) target.address = t.address;
+    try { await gw("PUT", `/destinations/grant/${encodeURIComponent(name)}/login`, { target, login }); } catch (e) {
+      loadGrants().catch(() => {});
+      throw new Error(`Grant ${name} is saved, but the login for ${t.scheme}://${t.host}:${t.port} is not: ${e.message}`);
+    }
+  }
+  closeGrantEditor(); toast(`Grant ${name} saved`); await loadGrants();
 });
 
 async function loadSecrets() {

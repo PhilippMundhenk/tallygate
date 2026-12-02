@@ -317,6 +317,13 @@ class Gateway:
         self.subscribers: set[asyncio.Queue] = set()
         self.api_token = os.environ.get("GW_API_TOKEN", "")
         self._tasks: list[asyncio.Task] = []
+        # Logins of UI grants (#281): what was discarded at start, and that the file could not be read, belong
+        # in the log the operator reads; from here on every discard is recorded as it happens.
+        for login, why in self.grants.login_discards:
+            self._login_discarded(login, why)
+        self.grants.on_login_discard = self._login_discarded
+        if self.grants.logins.error:
+            self.record(kind="admin", action="login", reason=f"logins of UI grants: {self.grants.logins.error}")
         if migration is not None:  # in the log the operator reads, not only in the container output
             for n in self.grants.local_notes(self.policy, self._old_never()):
                 log.warning("grants: %s", n)
@@ -326,6 +333,15 @@ class Gateway:
                 reason="policy.yaml migrated to one ordered rule list (ADR-0019): "
                 + ("; ".join([*migration, *self.grants.local_notes(self.policy, self._old_never())]) or "ok"),
             )
+
+    def _login_discarded(self, login, why: str) -> None:
+        self.record(
+            kind="admin",
+            action="login",
+            host=login.grant,
+            reason=f"grant {login.grant}: login for {login.label()} discarded: {why}. "
+            "Enter it again in the grant editor if it is still needed",
+        )
 
     def _write_policy_file(self) -> None:
         """Write policy.yaml in the destinations form (ADR-0014)."""

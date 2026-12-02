@@ -230,3 +230,38 @@ def test_telegram_callback_data_never_names_another_gateway_route(load, caplog):
     answered = [b["callback_query_id"] for m, b in telegram.calls if m == "answerCallbackQuery"]
     assert answered == ["q5", "q6", "q7"]  # the four others got no answer at all
     assert caplog.text.count("dropped: not a button of this bot") == 4
+
+
+# ---------------------------------------------------------------- the login of a UI grant's target (#281)
+def test_the_relay_forwards_the_login_route_and_nothing_next_to_it(load):  # noqa: F811
+    """One new gateway route: PUT /destinations/grant/<name>/login. It needs a session and the CSRF header like
+    every other write, the body goes through unchanged, and the change is attributed to the session user."""
+    main, world = load(), World()
+    body = {
+        "target": {"host": "kodi.example", "port": 8080, "scheme": "http", "address": "192.168.1.50"},
+        "login": {"kind": "basic", "username": "media-user", "password": "example-password", "plain_http": True},
+    }
+    path = "/api/gw/destinations/grant/kodi/login"
+
+    async def go():
+        async with started(main, world) as c:
+            r = await c.put(path, json=body)  # no CSRF header
+            assert r.status == 403 and await r.json() == {"error": "csrf check failed"}
+            assert (await c.put(path, json=body, headers={**CSRF, "Origin": "https://evil.example"})).status == 403
+            assert (await c.put(path, json=body, headers=CSRF)).status == 200
+            for method, other in (
+                ("GET", path),  # nothing reads a login
+                ("DELETE", path),
+                ("POST", path),
+                ("PATCH", path),
+                ("PUT", path + "/x"),
+                ("PUT", path + "s"),
+                ("PUT", "/api/gw/destinations/grant/Kodi/login"),
+                ("PUT", "/api/gw/grants/kodi/login"),
+            ):
+                assert await raw(c, method, other) == 404, (method, other)
+        async with started(main, world, login=False) as c:
+            assert (await c.put(path, json=body, headers=CSRF)).status == 401
+
+    run(go())
+    assert world.seen == [("PUT", "/gw/destinations/grant/kodi/login", {}, body)] and world.by == ["web:admin"]

@@ -29,7 +29,8 @@ agent:  granted: homeassistant (read) for 30 min
 | **approval** | Per level: `ask` (a human decides) or `auto` (granted at once, still logged and shown). A common choice is `read: auto, write: ask`. `auto` also applies while you are away or in quiet hours (see the notes below). |
 | **address** | Fixed IP for the target (*Fixed IP* in the UI): the gateway connects to this address instead of resolving the name. It is what lets a target with a name be a device on the local network, see [Local targets and name-only targets](#local-targets-and-name-only-targets). |
 | **tls_fingerprint** | SHA-256 of the service's certificate: lets the gateway trust a self-signed cert (Proxmox, a NAS, a router) **without** turning verification off. `tls_verify: false` exists (config-file grants only), but avoid it. |
-| **inject** | The login the gateway adds to every request: Basic auth with a user name and a password, a bearer token, or any other header ([How credentials are added](#how-credentials-are-added)). The secret lives in the gateway, and the agent never sees it. On a host with an inject rule, the agent's own `Authorization`/`Cookie` (`inject_strip_headers`) are stripped. For exact-host `https` targets; for a plain-`http` device on your own network see [Credentials over plain HTTP](#credentials-over-plain-http). While a referenced secret is missing, the request goes out without the header. **Config-file grants only.** |
+| **login** (a grant defined in the UI) | What the gateway adds to every request so that the destination lets it in: Basic auth with a user name and a password, a bearer token, or one other header. You choose the kind per target in the grant editor and enter the values there ([Logins in the UI](#logins-in-the-ui)). The login is kept by the gateway for exactly that target, the agent never sees it, and the agent's own `Authorization`/`Cookie` are stripped. |
+| **inject** (a grant in the config file) | The same for a grant in `config/gateway.yaml`: Basic auth, a bearer token, or any other header, written with the names of stored secrets ([How credentials are added](#how-credentials-are-added)). The secret lives in the gateway, and the agent never sees it. On a host with an inject rule, the agent's own `Authorization`/`Cookie` (`inject_strip_headers`) are stripped. For exact-host `https` targets; for a plain-`http` device on your own network see [Credentials over plain HTTP](#credentials-over-plain-http). While a referenced secret is missing, the request goes out without the header. **Config-file grants only**: a UI grant has a login instead. |
 | **default_ttl / max_ttl** | How long an approval lasts (1 min … 7 days). The agent may ask for less or more; the duration is capped at `max_ttl`. |
 
 Defaults and limits:
@@ -103,12 +104,13 @@ grants:
     max_ttl: 1h
 ```
 
-Store the referenced secrets (`ha_token`, `pve_token`) in the UI under **Grants → Secrets for credential
-injection**: enter the name exactly as it is written in the template (lower-case letters, digits and `_`) and
-the value, then *Save secret*. A grant that refers to a secret that is not saved yet says so on its card,
-with a *Set …* button that opens the form with the name filled in. Secrets are write-only: the list shows
-the names with *value saved*, never a value. *Replace value* on a row, or saving under the same name again,
-overwrites it.
+Store the referenced secrets (`pve_token`, `kodi_password`) in the UI under **Grants → Secrets for grants from
+the config file**: enter the name exactly as it is written in the template (lower-case letters, digits and
+`_`) and the value, then *Save secret*. A grant that refers to a secret that is not saved yet says so on its
+card, with a *Set …* button that opens the form with the name filled in. Secrets are write-only: the list
+shows the names with *value saved*, never a value. *Replace value* on a row, or saving under the same name
+again, overwrites it. Only grants from the config file can refer to them. A grant you define in the UI needs
+none of this: its login is entered in the editor ([Logins in the UI](#logins-in-the-ui)).
 
 ### In the UI
 
@@ -117,9 +119,11 @@ overwrites it.
 databases), read-only or full access, and for how long each approval lasts. Everything else (automatic
 approval, separate default and maximum durations, paths, several targets, a fixed IP, a pinned certificate)
 is under **Advanced options** and keeps its defaults until you change it; a grant that uses those settings
-says so in the simple form. Grants from the config file are shown read-only. UI grants are stored in
-`grants.yaml` in the `gateway-data` volume. The *Grants* tab holds the defined grants with the editor, the
-active grants and the secrets.
+says so in the simple form. Between the two is **Login**: how the destination wants to be logged in to
+([Logins in the UI](#logins-in-the-ui)). Grants from the config file are shown read-only. UI grants are stored
+in `grants.yaml` in the `gateway-data` volume, their logins in `grant-credentials.json` next to it. The
+*Grants* tab holds the defined grants with the editor, the active grants and the secrets of config-file
+grants.
 
 ![Grants tab](images/grants.png)
 
@@ -132,11 +136,71 @@ defines a grant for exactly that address and port, with every use approved by yo
 into a blocked range, the gateway refuses the grant and the message under the form names the address to
 enter instead.
 
-`inject` and `tls_verify: false` are only accepted in grants from the config file. Otherwise whoever holds
-a UI session or the API token could define a grant that sends a stored secret (e.g. the GitHub token) to a
-host of their choosing. The UI and API reject such grants with a validation error; a UI grant saved by an
-older version with either setting is ignored at startup (and logged). Define such grants in
-`config/gateway.yaml`.
+### Logins in the UI
+
+Many destinations want a login: a NAS, Home Assistant, Kodi's web server, an API with a key. In the grant
+editor every target has a **Login** choice, and the fields follow it:
+
+| Login | You enter | The gateway sends |
+|---|---|---|
+| **None** | nothing | nothing; what the agent sends itself passes |
+| **Basic auth** | a user name and a password | `Authorization: Basic …`, with both encoded as Basic auth wants it |
+| **Bearer token** | the token | `Authorization: Bearer <token>` |
+| **Other header** | a header name (`X-Api-Key`) and its value | that header with that value |
+
+Enter the password, token or key as it is. There are no secret names and no templates to write, and nothing
+to encode by hand. *Save grant* saves the grant and its logins. From then on the gateway adds the login to
+every request the agent makes **through this grant** to that target, after the grant's checks (Host, path,
+level), and removes the `Authorization` and `Cookie` headers the agent sent itself. The agent never sees the
+login: not in a request, not in `tallygate grants`, not in an error.
+
+**What you see afterwards.** The grant's card and the editor say how each target logs in (*basic auth as
+kodi*, *bearer token*, *header X-Api-Key*) and *password saved*. A saved value is never shown again, anywhere:
+the editor offers **Replace login** and **Remove login**, and the Log records who set, replaced or removed a
+login and when one was discarded.
+
+**A login belongs to the destination it was entered for.** The gateway keeps it together with the target's
+host, port, type (`https`/`http`), fixed IP and pinned certificate, and adds it only on a connection that
+this exact target of this grant carries: never on another target of the grant, never through a wildcard
+target, never for another grant. If you change one of these on the target, remove the target, or delete the
+grant, **the login is discarded and has to be entered again**; the editor says so before you save, and
+changing the target back does not bring the login back. Paths, levels, approval, durations and the
+description can be changed freely. This is what keeps the old rule true (threat T34): whoever gets hold of a
+UI session or the API token cannot make the gateway send a saved login, or any other stored secret, to a
+destination of their choosing. They can only enter a login of their own for a destination, which tells them
+nothing new.
+
+For the same reason a UI grant still **cannot use `inject`** or refer to a stored secret (`${name}`): the UI
+and the API reject such a definition, and a UI grant saved by an older version with `inject` is ignored at
+start (and logged). What you type as a login is sent exactly as typed: `${github_token}` is those characters,
+never the GitHub token. `tls_verify: false` stays config-file only as well; pin the certificate's fingerprint
+instead.
+
+**Over plain HTTP** a login crosses the network unencrypted on every request, as it does when your browser
+logs in to that device: anyone on the network path can read it. The editor therefore offers a login for an
+`http` target only if the target names an address on your own network (an IP as host, or a *Fixed IP*; never
+a public address, never only a name), and you have to tick **Send the login unencrypted over plain HTTP**.
+Use a login that is good for this device only. The card then says *plain HTTP, unencrypted*.
+
+Limits and details:
+
+- A login needs an exact host and an `https` or `http` target. A wildcard target and a `tcp` target take none.
+- One login per target. Values have at most 8192 printable characters, a user name at most 256 and no `:`.
+  A header name has letters, digits and `-`; headers that route or frame a request (`Host`,
+  `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Expect`, `Via`,
+  `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`) cannot be set as a login; `Cookie` can.
+- The login is added while the grant is active and carries the connection. A name that one of your rules
+  already allows does not go through the grant ([Grants add access](#how-it-is-enforced)), so it gets no
+  login either: give the target a fixed IP, or remove the rule.
+- An export of the policy contains the UI grants **without** their logins, and an import never brings one.
+  A grant whose targets are unchanged by an import keeps its logins; one whose target changed loses that
+  login. The policy history holds rules, not grants or logins.
+- The logins are kept in `grant-credentials.json` in the `gateway-data` volume (mode 0600), apart from the
+  named secrets. If that file cannot be read, the gateway starts, adds no login to any request, and the
+  *Grants* tab and the Log say so; enter the logins again. A login whose grant or target no longer exists
+  (after a restore of older files, or when a config-file grant takes over the name) is removed at start.
+- Defined in `config/gateway.yaml` instead? Use `inject`, below; the config file is the place for grants that
+  should not be editable in the UI at all.
 
 ## Local targets and name-only targets
 
@@ -201,7 +265,8 @@ does to `grants.yaml`: [operations](operations.md#upgrade-to-the-ordered-rule-li
 
 The gateway adds credentials as an **HTTP request header**, on every request that passes the grant's checks.
 It never changes the URL, the query string or the body, and it does not fill in login forms or keep cookies.
-There are three ways to write an `inject` entry, one per entry:
+That holds for the [login of a UI grant](#logins-in-the-ui) and for the `inject` entries of a grant in the
+config file. There are three ways to write an `inject` entry, one per entry:
 
 | You write | The gateway sends | Save as the secret |
 |---|---|---|
@@ -235,7 +300,8 @@ Save the password under *Grants → Secrets* as `kodi_password`, as it is. The g
 browser logs in to that device. Anyone who can read the traffic between the gateway and the device can read
 it. The gateway therefore accepts it only where that path stays in your own network:
 
-- only in grants from the config file, like every `inject`;
+- `plain_http` is for grants from the config file, like every `inject`. A grant defined in the UI has the
+  same thing as a checkbox in its editor, under the same conditions ([Logins in the UI](#logins-in-the-ui));
 - the `http` target must be an exact host that **names its address**: a fixed `address`, or an IP as host.
   The secret then never follows a DNS answer;
 - that address must not be a public one. For anything reachable over the internet, use `https`;
@@ -275,7 +341,8 @@ time out after `grant_request_timeout` (300 s). At most `grant_max_pending` (3) 
    - the `Host` header must equal the granted host;
    - the path must be canonical and match;
    - on `read`, only safe methods are allowed and upgrades are refused;
-   - credentials are injected (`https` targets, and `http` targets with `plain_http: true`);
+   - credentials are added: the `inject` entries of a config-file grant (`https` targets, and `http` targets
+     with `plain_http: true`), or the login of a UI grant on the one target it was entered for;
    - on GitHub hosts, `github_repos` still applies: a grant does not widen it;
    - anything that is not HTTP on such a target is cut.
 3. Upstream TLS is verified normally, or against the pinned fingerprint, or not at all with
@@ -294,8 +361,8 @@ instead of a connection prompt.
 - `read` relies on HTTP semantics. Most APIs (Home Assistant, Proxmox, Synology) do not change anything on
   `GET`. Check yours before setting `read: auto`.
 - Narrow paths are the strongest control: `/api/states*` is better than `/api/*` if that is all you need.
-- Prefer `https` with injection over handing the agent credentials. The agent then never has a token it
-  could misuse outside the grant. For a device without `https`, `plain_http: true` keeps the password away
-  from the agent as well, at the price of sending it unencrypted inside your network.
+- Prefer `https` with a login in the grant over handing the agent credentials. The agent then never has a
+  token it could misuse outside the grant. For a device without `https`, a login over plain HTTP keeps the
+  password away from the agent as well, at the price of sending it unencrypted inside your network.
 - For `tcp` grants (SSH), use a dedicated key with a restricted account on the target. The gateway can only
   decide *whether* the connection exists, not what happens inside it.
