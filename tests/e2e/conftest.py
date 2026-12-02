@@ -197,6 +197,13 @@ def gateway(tmp_path_factory, upstream):
                         ],
                         "levels": ["write"],
                     },
+                    "lanauth": {  # the same device, with credentials over plain HTTP (#275)
+                        "targets": [
+                            {"host": "lanecho.test", "scheme": "http", "port": upstream["lan"], "address": "127.0.0.2"}
+                        ],
+                        "levels": ["write"],
+                        "inject": [{"host": "lanecho.test", "value": "Basic ${lan_basic}", "plain_http": True}],
+                    },
                     "nolan": {
                         "targets": [{"host": "lanecho.test", "scheme": "http", "port": upstream["lan"]}],
                         "levels": ["write"],

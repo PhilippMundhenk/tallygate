@@ -101,6 +101,11 @@ services: []
 #     approval: {read: auto, write: ask}
 #     default_ttl: 1h
 #     max_ttl: 4h
+#   kodi:                               # a device that only speaks plain HTTP with a login (docs/grants.md)
+#     targets: [{host: kodi.lan, address: 192.168.1.50, port: 8080, scheme: http, paths: ["/jsonrpc"]}]
+#     levels: [write]
+#     inject: [{host: kodi.lan, basic: {username: kodi, password: "${kodi_password}"}, plain_http: true}]
+#     # other ways to log in: bearer: "${token}", or header: X-Api-Key + value: "${key}" (docs/grants.md)
 #   nas-ssh:
 #     description: SSH to the NAS
 #     targets: [{host: 192.168.1.40, port: 22, scheme: tcp}]

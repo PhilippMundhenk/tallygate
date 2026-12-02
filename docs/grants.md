@@ -29,7 +29,7 @@ agent:  granted: homeassistant (read) for 30 min
 | **approval** | Per level: `ask` (a human decides) or `auto` (granted at once, still logged and shown). A common choice is `read: auto, write: ask`. `auto` also applies while you are away or in quiet hours (see the notes below). |
 | **address** | Fixed IP for the target (*Fixed IP* in the UI): the gateway connects to this address instead of resolving the name. It is what lets a target with a name be a device on the local network, see [Local targets and name-only targets](#local-targets-and-name-only-targets). |
 | **tls_fingerprint** | SHA-256 of the service's certificate: lets the gateway trust a self-signed cert (Proxmox, a NAS, a router) **without** turning verification off. `tls_verify: false` exists (config-file grants only), but avoid it. |
-| **inject** | Header templates such as `Authorization: Bearer ${ha_token}`. The secret lives in the gateway, and the agent never sees it. On a host with an inject rule, the agent's own `Authorization`/`Cookie` (`inject_strip_headers`) are stripped. Only for exact-host `https` targets; while a referenced secret is missing, the request goes out without the header. **Config-file grants only.** |
+| **inject** | The login the gateway adds to every request: Basic auth with a user name and a password, a bearer token, or any other header ([How credentials are added](#how-credentials-are-added)). The secret lives in the gateway, and the agent never sees it. On a host with an inject rule, the agent's own `Authorization`/`Cookie` (`inject_strip_headers`) are stripped. For exact-host `https` targets; for a plain-`http` device on your own network see [Credentials over plain HTTP](#credentials-over-plain-http). While a referenced secret is missing, the request goes out without the header. **Config-file grants only.** |
 | **default_ttl / max_ttl** | How long an approval lasts (1 min … 7 days). The agent may ask for less or more; the duration is capped at `max_ttl`. |
 
 Defaults and limits:
@@ -50,8 +50,10 @@ Defaults and limits:
 - `tcp` targets take no `paths` and no TLS options, `http` targets no TLS options. A grant with only `tcp`
   targets cannot be `[read]`.
 - `address` must be an IP and needs an exact host (no wildcard).
-- An `inject` entry is `{host, header, value}`; `header` defaults to `Authorization`, and `host` must be an
-  exact `https` target of the grant.
+- An `inject` entry names a `host` and one way to log in: `basic`, `bearer`, or `header` + `value`
+  ([How credentials are added](#how-credentials-are-added)). The `host` must be an
+  exact `https` target of the grant. With `plain_http: true` it applies to an exact `http` target instead
+  ([Credentials over plain HTTP](#credentials-over-plain-http)).
 - A grant in the config file wins over a UI grant with the same name.
 
 ## Defining grants
@@ -69,7 +71,8 @@ grants:
     approval: {read: auto, write: ask}
     default_ttl: 1h
     max_ttl: 4h
-    # for https:  inject: [{host: ha.lan, header: Authorization, value: "Bearer ${ha_token}"}]
+    # no `inject` here: credentials go over https (next example) or, for a device that has
+    # no https, with plain_http: true (the kodi example below)
 
   proxmox:
     description: Proxmox VE API, read-only
@@ -81,7 +84,16 @@ grants:
         tls_fingerprint: "AB:CD:…"       # openssl s_client -connect pve.lan:8006 </dev/null | openssl x509 -noout -fingerprint -sha256
     levels: [read]
     inject:
-      - {host: pve.lan, header: Authorization, value: "PVEAPIToken=${pve_token}"}
+      - {host: pve.lan, header: Authorization, value: "PVEAPIToken=${pve_token}"}   # Proxmox's own scheme
+
+  kodi:
+    description: Kodi JSON-RPC (plain HTTP with Basic auth)
+    targets:
+      - {host: kodi.lan, address: 192.168.1.50, port: 8080, scheme: http, paths: ["/jsonrpc"]}
+    levels: [write]
+    inject:
+      # the secret kodi_password is the password as it is; it crosses your network unencrypted
+      - {host: kodi.lan, basic: {username: kodi, password: "${kodi_password}"}, plain_http: true}
 
   nas-ssh:
     description: SSH to the NAS
@@ -181,6 +193,60 @@ Earlier releases had a separate switch for local targets. It is gone; old files 
 Every removed key in one table: [configuration](configuration.md#removed-and-ignored-keys). What the upgrade
 does to `grants.yaml`: [operations](operations.md#upgrade-to-the-ordered-rule-list).
 
+### How credentials are added
+
+The gateway adds credentials as an **HTTP request header**, on every request that passes the grant's checks.
+It never changes the URL, the query string or the body, and it does not fill in login forms or keep cookies.
+There are three ways to write an `inject` entry, one per entry:
+
+| You write | The gateway sends | Save as the secret |
+|---|---|---|
+| `basic: {username: kodi, password: "${kodi_password}"}` | `Authorization: Basic …`, with the user name and the password encoded as Basic auth wants it | the password, as it is |
+| `bearer: "${ha_token}"` | `Authorization: Bearer <token>` | the token |
+| `header: X-Api-Key`, `value: "${nas_key}"` | that header with that value. `header` defaults to `Authorization`, for schemes of their own such as `value: "PVEAPIToken=${pve_token}"` | the key |
+
+`${name}` stands for a secret saved under *Grants → Secrets*; you choose the name. Nothing has to be encoded by
+hand. The user name of `basic` may be written out or be a secret too (`username: "${kodi_user}"`). While a
+secret is not saved, the request goes out without the header, and the grant's card says which one is missing.
+
+A service that wants its key in the URL (`?apikey=…`) or a login by form and cookie is not covered: the agent
+would see such a URL in redirects and error pages, and a session cookie would have to be kept by the gateway.
+
+### Credentials over plain HTTP
+
+Some devices on a home network only speak plain HTTP and still want a login: Kodi's web server with Basic
+auth, an older camera, a printer. Without credentials every request through the grant gets `401`, and the
+agent must not have the password. `plain_http: true` on an `inject` entry lets the gateway set the header on
+such a target:
+
+```yaml
+inject:
+  - {host: kodi.lan, basic: {username: kodi, password: "${kodi_password}"}, plain_http: true}
+```
+
+Save the password under *Grants → Secrets* as `kodi_password`, as it is. The gateway builds the header
+([How credentials are added](#how-credentials-are-added)).
+
+**What it means.** The secret crosses the network unencrypted on every request, exactly as it does when your
+browser logs in to that device. Anyone who can read the traffic between the gateway and the device can read
+it. The gateway therefore accepts it only where that path stays in your own network:
+
+- only in grants from the config file, like every `inject`;
+- the `http` target must be an exact host that **names its address**: a fixed `address`, or an IP as host.
+  The secret then never follows a DNS answer;
+- that address must not be a public one. For anything reachable over the internet, use `https`;
+- every `http` target of that host in the grant has to meet this, and the entry never applies through a
+  wildcard target.
+
+An entry without `plain_http` is never sent over plain HTTP, also when the same host has an `http` and an
+`https` target in one grant. Everything else is as on `https`: the header is set per request after the
+grant's checks (Host, path, level), the agent's own `Authorization` and `Cookie` are removed, and the agent
+never sees the value. The gateway logs a warning for each such entry when it starts, and the grant card in
+the UI says *plain HTTP, unencrypted*. Use a login that is good for this device only.
+
+The `destinations:` form of the config file ([configuration](configuration.md)) cannot express `plain_http`;
+define such a grant under `grants:`.
+
 ## Using grants
 
 | Who | How |
@@ -205,7 +271,7 @@ time out after `grant_request_timeout` (300 s). At most `grant_max_pending` (3) 
    - the `Host` header must equal the granted host;
    - the path must be canonical and match;
    - on `read`, only safe methods are allowed and upgrades are refused;
-   - credentials are injected (`https` targets);
+   - credentials are injected (`https` targets, and `http` targets with `plain_http: true`);
    - on GitHub hosts, `github_repos` still applies: a grant does not widen it;
    - anything that is not HTTP on such a target is cut.
 3. Upstream TLS is verified normally, or against the pinned fingerprint, or not at all with
@@ -225,6 +291,7 @@ instead of a connection prompt.
   `GET`. Check yours before setting `read: auto`.
 - Narrow paths are the strongest control: `/api/states*` is better than `/api/*` if that is all you need.
 - Prefer `https` with injection over handing the agent credentials. The agent then never has a token it
-  could misuse outside the grant.
+  could misuse outside the grant. For a device without `https`, `plain_http: true` keeps the password away
+  from the agent as well, at the price of sending it unencrypted inside your network.
 - For `tcp` grants (SSH), use a dedicated key with a restricted account on the target. The gateway can only
   decide *whether* the connection exists, not what happens inside it.

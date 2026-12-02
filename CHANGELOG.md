@@ -13,6 +13,18 @@ All notable changes to this project are documented here. The format follows
   of the `max_pending` places, so a few of them made the gateway refuse every new destination with "too many
   pending approvals". The gateway now ends them itself when their time is over.
 
+### Added
+- **Credentials for plain-HTTP devices in a grant** (#275): `plain_http: true` on an `inject` entry lets the
+  gateway set a stored secret on an `http` grant target, for devices on your own network that have no `https`
+  but want a login (Kodi's web server with Basic auth). The secret then crosses the network unencrypted, so
+  it is accepted only in config-file grants, only for an exact target that names its address, and only if
+  that address is not public. Without the flag nothing changes: no secret is ever sent over plain HTTP.
+  [Grants: credentials over plain HTTP](docs/grants.md#credentials-over-plain-http), threat T59.
+- **Credentials of a grant are written as what they are** (#280): `basic: {username: …, password: "${secret}"}`
+  for Basic auth and `bearer: "${secret}"` for a bearer token. The gateway builds the header; the secret is
+  the plain password or token, and nothing is encoded by hand. `header` + `value` stays for everything else.
+  [How credentials are added](docs/grants.md#how-credentials-are-added).
+
 ### Changed
 - **Every option is documented, and CI checks it**: `docs/configuration.md` now also lists the settings of
   the Remote Control restart loop (`RC_RESTART_DELAY`, `RC_MIN_RUN`, `RC_POINTER_TRIES`, `RC_KEEP_INTERVAL`,

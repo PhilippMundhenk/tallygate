@@ -255,8 +255,9 @@
     <p id="activeEmpty" class="empty">No grant is active. Activate one above, or wait for the agent to request one.</p>
 
     <details class="card"><summary>Secrets for credential injection</summary>
-      <p class="hint">Write-only: a saved value can never be read back; use it in a header template as
-        <code>${name}</code>, e.g. <code>Bearer ${ha_token}</code>.</p>
+      <p class="hint">Write-only: a saved value can never be read back; a grant in the gateway config file refers to it as
+        <code>${name}</code>, e.g. <code>basic: {username: kodi, password: "${kodi_password}"}</code>. Save the
+        password or token as it is: the gateway does the encoding.</p>
       <div id="secretList"></div>
       <div class="row"><label class="inline">Name <input id="secName" placeholder="a-z0-9_" autocomplete="off"></label>
         <label class="inline">Value <input id="secValue" type="password" autocomplete="new-password"></label>
