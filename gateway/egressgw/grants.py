@@ -237,9 +237,9 @@ class GrantDef:
             # A UI session or the API token must not be able to send stored secrets to a host of its choosing
             # (T34). What a UI grant can have is a login that is bound to its target (logins.py, #281).
             raise ValueError(
-                f"grant {self.name}: `inject` (stored secrets) and tls_verify: false are only allowed in grants "
-                "from the gateway config file. A grant defined in the UI takes a login per target instead "
-                "(grant editor: Login)"
+                f"grant {self.name}: credential injection (`inject`, stored secrets) and tls_verify: false are "
+                "only allowed in grants from the gateway config file. A grant defined in the UI takes a login per "
+                "target instead (grant editor: Login)"
             )
         if self.levels == ["read"] and all(t.scheme == "tcp" for t in self.targets):
             raise ValueError(f"grant {self.name}: tcp targets cannot be read-only (no protocol visibility)")
