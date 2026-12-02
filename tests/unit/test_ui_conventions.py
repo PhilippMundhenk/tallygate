@@ -255,3 +255,18 @@ def test_the_grant_editor_asks_for_a_login_by_kind_and_never_for_a_secret_name()
     assert "a UI session must not be able to send stored secrets" not in INDEX  # the old "config file only" hint
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert ".login-row{" in css
+
+
+def test_the_secrets_form_says_why_nothing_was_saved_and_how_to_replace_a_value():
+    """#278: a click on *Save secret* that silently does nothing looks like a secret that cannot be set."""
+    app = (STATIC / "app.js").read_text()
+    save = app[app.index('$("#secSave").onclick') :]
+    save = save[: save.index("});") + 3]
+    assert "if (!name || !value) return;" not in save  # the silent no-op
+    for message in ("Enter the name of the secret", "lower-case letters, digits and _", "Enter the value for"):
+        assert message in save
+    assert save.index("throw new Error") < save.index('gw("PUT"')  # checked before anything is sent
+    assert "value saved" in app and "Replace value" in app and "function secretForm(name)" in app
+    assert "Set ${m}" in app  # from a grant's missing secret straight to the form
+    html = (STATIC / "index.html").read_text()
+    assert "Saving under an existing name replaces the value" in html and 'id="secNameHint"' in html

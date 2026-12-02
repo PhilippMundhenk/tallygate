@@ -277,11 +277,13 @@
         grant editor, under <b>Login</b>.</p>
       <p class="hint">Write-only: a saved value can never be read back; a grant in the gateway config file refers to it as
         <code>${name}</code>, e.g. <code>basic: {username: kodi, password: "${kodi_password}"}</code>. Save the
-        password or token as it is: the gateway does the encoding.</p>
+        password or token as it is: the gateway does the encoding. To set a secret, enter its name and its
+        value and choose <b>Save secret</b>. Saving under an existing name replaces the value.</p>
       <div id="secretList"></div>
-      <div class="row"><label class="inline">Name <input id="secName" placeholder="a-z0-9_" autocomplete="off"></label>
+      <div class="row"><label class="inline">Name <input id="secName" placeholder="e.g. kodi_basic" autocomplete="off" aria-describedby="secNameHint"></label>
         <label class="inline">Value <input id="secValue" type="password" autocomplete="new-password"></label>
         <button id="secSave">Save secret</button></div>
+      <p class="hint" id="secNameHint">Name: lower-case letters, digits and <code>_</code>, as it is written in the header template.</p>
     </details>
   </section>
 

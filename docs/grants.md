@@ -104,9 +104,13 @@ grants:
     max_ttl: 1h
 ```
 
-Store the referenced secrets (`pve_token`, `kodi_password`) in the UI under **Grants → Secrets**. They are
-write-only, and only grants from the config file can refer to them. A grant you define in the UI needs none of
-this: its login is entered in the editor ([Logins in the UI](#logins-in-the-ui)).
+Store the referenced secrets (`pve_token`, `kodi_password`) in the UI under **Grants → Secrets for grants from
+the config file**: enter the name exactly as it is written in the template (lower-case letters, digits and
+`_`) and the value, then *Save secret*. A grant that refers to a secret that is not saved yet says so on its
+card, with a *Set …* button that opens the form with the name filled in. Secrets are write-only: the list
+shows the names with *value saved*, never a value. *Replace value* on a row, or saving under the same name
+again, overwrites it. Only grants from the config file can refer to them. A grant you define in the UI needs
+none of this: its login is entered in the editor ([Logins in the UI](#logins-in-the-ui)).
 
 ### In the UI
 
