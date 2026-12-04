@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **Grant editor: no Login row for raw TCP** (#285): a `tcp` target was listed under *Login* with a disabled
+  *None* and a note that no login can be added, which looked like a broken setting. Such a target is no longer
+  listed there, and a grant with only `tcp` targets has no *Login* section. A target that had a login and is
+  changed to `tcp` still says that the saved login is removed.
 - **Secrets form in the web interface** (#278): *Save secret* did nothing, without a word, when the name or
   the value was empty, and a wrong name gave a generic error. It now says what is missing or wrong. A saved
   secret is listed with *value saved* and a *Replace value* button, and a grant's *Missing secret* notice has

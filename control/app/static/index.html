@@ -210,9 +210,9 @@
       </div>
       <p id="geSimpleNote" class="hint hidden" role="status">This grant uses settings that only <b>Advanced options</b> shows
         (several targets, paths, automatic approval, a fixed IP or a pinned certificate); they are kept as they are.</p>
-      <h4>Login</h4>
-      <p class="hint">Added by the gateway to the agent's requests to this destination; the agent never sees it.</p>
-      <details class="help"><summary>How does a login work, and where is it kept?</summary>
+      <h4 class="ge-login-part">Login</h4>
+      <p class="hint ge-login-part">Added by the gateway to the agent's requests to this destination; the agent never sees it.</p>
+      <details class="help ge-login-part"><summary>How does a login work, and where is it kept?</summary>
         <p>Choose how the destination wants to be logged in to: <b>Basic auth</b> (a user name and a password),
           a <b>Bearer token</b>, or <b>Other header</b> for an API key that travels in a header of its own. Enter
           the password or token as it is; the gateway does the encoding. It adds the login to every request the
