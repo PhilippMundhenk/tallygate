@@ -282,4 +282,3 @@ def test_a_raw_tcp_target_has_no_login_row_and_a_tcp_only_grant_no_login_section
     assert '$$(".ge-login-part").forEach((e) => e.classList.toggle("hidden", !any))' in sync
     html = (STATIC / "index.html").read_text()
     assert html.count("ge-login-part") == 3  # the heading, the hint and the help of the Login section
-
