@@ -695,8 +695,12 @@ function syncLogin(row) {
   const kind = $(".l-kind", el), label = targetLabel(row), notes = [];
   $(".l-target", el).textContent = label; el.setAttribute("aria-label", `Login for ${label}`);
   const ip = $(".t-address", row).value.trim() || (/^[\d.]+$/.test(host) || host.includes(":") ? host : "");
+  // Raw TCP takes no login: such a target is not listed here at all (#285). It only shows up when it had a
+  // login under another type, to say that this login is removed.
+  const tcp = scheme === "tcp";
+  el.classList.toggle("hidden", tcp && !saved);
   let why = "";
-  if (scheme === "tcp") why = "Raw TCP passes through as it is: no login can be added.";
+  if (tcp) why = "Raw TCP passes through as it is, so it takes no login.";
   else if (host.startsWith("*.")) why = "A login needs an exact host, not a wildcard.";
   else if (scheme === "http" && !ip) why = "Over HTTP a login travels unencrypted. That is only possible for a device on your own network: enter its IP address as the host, or as the fixed IP under Advanced options.";
   else if (scheme === "http" && !localAddress(ip)) why = `Over HTTP a login travels unencrypted, and ${ip} is not an address on your own network. Use HTTPS for this destination.`;
@@ -708,14 +712,19 @@ function syncLogin(row) {
     : `${loginText(saved)} · ${kind.value === "none" ? "removed" : "replaced"} when you save`;
   $(".l-replace", el).classList.toggle("hidden", !keep); $(".l-remove", el).classList.toggle("hidden", !keep);
   $(".l-keep", el).classList.toggle("hidden", !here || keep);
-  $(".l-form", el).classList.toggle("hidden", keep);
+  $(".l-form", el).classList.toggle("hidden", keep || tcp);  // nothing to choose for raw TCP
   $$(".l-f", el).forEach((f) => f.classList.toggle("hidden", !f.classList.contains("l-" + kind.value)));
   $(".l-plain", el).classList.toggle("hidden", scheme !== "http" || kind.value === "none");
   // a warning when a login is lost or travels unencrypted; plain information when the target just takes none
   const note = $(".l-note", el), warn = moved || (!why && notes.length > 0);
   note.textContent = notes.join(" "); note.className = `l-note ${warn ? "alert warn" : "hint"}${notes.length ? "" : " hidden"}`;
 }
-function syncLogins() { $$("#geTargets .target-row").forEach(syncLogin); }
+function syncLogins() {
+  const rows = $$("#geTargets .target-row"); rows.forEach(syncLogin);
+  // the whole section goes when no target of the grant can show a login (only raw TCP targets)
+  const any = rows.some((r) => !r._loginEl.classList.contains("hidden"));
+  $$(".ge-login-part").forEach((e) => e.classList.toggle("hidden", !any));
+}
 // What saving does about a target's login: null (nothing: none, or the saved one stays), {kind: "none"}
 // (remove the saved one) or the new login. Throws with what is missing, before anything is saved.
 function loginChange(row) {

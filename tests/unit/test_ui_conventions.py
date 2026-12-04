@@ -270,3 +270,16 @@ def test_the_secrets_form_says_why_nothing_was_saved_and_how_to_replace_a_value(
     assert "Set ${m}" in app  # from a grant's missing secret straight to the form
     html = (STATIC / "index.html").read_text()
     assert "Saving under an existing name replaces the value" in html and 'id="secNameHint"' in html
+
+
+def test_a_raw_tcp_target_has_no_login_row_and_a_tcp_only_grant_no_login_section():
+    """#285: a disabled "Login: None" with "no login can be added" under a tcp target read as a broken setting."""
+    app = (STATIC / "app.js").read_text()
+    sync = app[app.index("function syncLogin(row)") : app.index("function loginChange(row)")]
+    assert 'el.classList.toggle("hidden", tcp && !saved)' in sync  # not listed, unless a saved login is lost
+    assert '$(".l-form", el).classList.toggle("hidden", keep || tcp)' in sync  # and never a choice
+    assert "no login can be added" not in app
+    assert '$$(".ge-login-part").forEach((e) => e.classList.toggle("hidden", !any))' in sync
+    html = (STATIC / "index.html").read_text()
+    assert html.count("ge-login-part") == 3  # the heading, the hint and the help of the Login section
+
