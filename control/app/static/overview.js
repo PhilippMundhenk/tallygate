@@ -1,7 +1,7 @@
 "use strict";
 /* Overview tab (#68): what the agent is doing, what needs attention soon, the last hour, shortcuts.
    Uses the helpers and the live `pending` / `grants` state of app.js. Agent data is escaped like everything else. */
-const ov = { policy: null, secrets: null, gh: null, timer: null };
+const ov = { policy: null, secrets: null, gh: null, timer: null, agent: null };
 const HOUR = 3600;
 const ovVisible = () => !$("#tab-overview").classList.contains("hidden");
 function fmtBytes(n) {
@@ -41,9 +41,12 @@ const ovGo = (tab, label) => ` <button class="small ghost" data-ov-tab="${tab}">
 function row(label, html) { return `<dt>${esc(label)}</dt><dd>${html}</dd>`; }
 function renderOvStatus(status, info) {
   let h = "";
+  ov.agent = status.ok ? status.v : null;
   if (status.ok) {
-    const s = status.v;
-    h += row("Claude", s.claude_logged_in ? ovSt("ok", "logged in") : ovSt("bad", "not logged in") + ovGo("setup", "Open Setup"));
+    const s = status.v, lg = claudeLogin(s);
+    h += row("Claude", lg.state === "expired" ? ovSt("bad", "login ended") + ovGo("setup", "Open Setup")
+      : lg.state === "ending" ? ovSt("warn", "logged in") + ` · login ends on ${esc(lg.day)}`
+      : s.claude_logged_in ? ovSt("ok", "logged in") : ovSt("bad", "not logged in") + ovGo("setup", "Open Setup"));
     const rc = s.remote_control_enabled === false ? `${ovSt("off", "off")} (RC_ENABLE=0)`
       : s.remote_control_prompt ? `${ovSt("warn", "waiting")} for an answer: <code>${esc(s.remote_control_prompt)}</code>`
       : s.remote_control_running ? `${ovSt("ok", "running")} as <b>${esc(s.remote_control_name || "")}</b>` : ovSt("bad", "not running");
@@ -68,6 +71,9 @@ async function checkGithub() {
 function renderOvAttention() {
   const now = Date.now() / 1000, items = [];
   const add = (cls, html, tab, label) => items.push(`<li class="${cls}">${html}${tab ? ovGo(tab, label) : ""}</li>`);
+  const lg = ov.agent ? claudeLogin(ov.agent) : null;
+  if (lg && lg.state === "expired") items.push(`<li>${ovSt("warn", "ended")} Claude login has ended: log in again <button class="small ghost" data-ov-login>Log in again</button></li>`);
+  else if (lg && lg.state === "ending") add("", `${ovSt("warn", "ending")} Claude login ends on ${esc(lg.day)}`, "setup", "Open Setup");
   if (pending.length) add("", `${ovSt("warn", "waiting")} <b>${pending.length}</b> connection request${pending.length > 1 ? "s" : ""}`, "approvals", "Open Approvals");
   if (grants.requests.length) add("", `${ovSt("warn", "waiting")} <b>${grants.requests.length}</b> grant request${grants.requests.length > 1 ? "s" : ""}`, "approvals", "Open Approvals");
   for (const r of (ov.policy?.rules || []).filter((r) => r.expires && r.expires > now && r.expires - now < HOUR))
@@ -97,7 +103,13 @@ function renderOvHour(sum) {
 /* ---- actions ---- */
 $("#tab-overview").addEventListener("click", (e) => {
   const b = e.target.closest("[data-ov-tab]"); if (b) showTab(b.dataset.ovTab);
+  if (e.target.closest("[data-ov-login]")) goLogin().catch((err) => toast(err.message));
 });
+// #289: to Setup → Log in to Claude, with the existing login flow started (link and code field appear there)
+async function goLogin() {
+  showTab("setup"); await loadWizard(); gotoStep("st-claude");
+  const b = $("#clStart"); if (!b.disabled) b.click();
+}
 $("#ovLog").onclick = () => showTab("log");
 $("#ovConsole").onclick = () => openTerm("rc");
 $("#ovWeb").onclick = guard(async () => {

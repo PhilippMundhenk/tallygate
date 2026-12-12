@@ -36,6 +36,7 @@ import uuid
 
 import aiohttp
 
+from app import loginwatch
 from app.notifyconfig import ASK_ACTIONS, NotifyConfig, allow_local_for_tests, ask_label, destination_problem
 from app.notifyconfig import numeric_chat as notifyconfig_chat
 
@@ -497,6 +498,8 @@ class Notifier:
                 await self._on_digest(ev)
             elif ev["type"] == "connectivity":
                 await self._on_connectivity(ev)
+            elif ev["type"] == "claude_login":
+                await self._on_claude_login(ev)
         except Exception as e:  # noqa: BLE001
             log.warning("notification failed: %s", e)
 
@@ -577,6 +580,17 @@ class Notifier:
             text,
             3600,
             high=bool(ev.get("down")),
+        )
+
+    async def _on_claude_login(self, ev: dict) -> None:
+        """The Claude login ends in a few days / has ended (#289): a notice with the link to Setup, no buttons."""
+        ended = ev.get("kind") != "ending"
+        await self._announce(
+            "claude_login",
+            "tallygate: Claude login has ended" if ended else "tallygate: Claude login ends soon",
+            loginwatch.login_text(ev, self.public_url),
+            86400,
+            high=True,
         )
 
     async def _announce(self, what: str, title: str, text: str, ttl: int, high: bool = False) -> None:

@@ -1379,6 +1379,20 @@ def test_connectivity_text_is_fixed_and_has_only_a_time():
     assert notify.connectivity_text({"down": False}) == "✅ tallygate: the gateway has a connection again."
 
 
+def test_the_claude_login_notice_goes_to_every_channel_with_the_link(make):
+    n = make({**TG, **MX, "PUBLIC_URL": "https://tg.example"})
+    run(n.handle({"type": "claude_login", "kind": "ending", "ends": time.time() + 86400}))
+    run(n.handle({"type": "claude_login", "kind": "expired", "ends": time.time() - 86400}))
+    texts = [p["text"] for _, _, p in n.chat.sent("tg", "sendMessage")]
+    assert len(texts) == 2 and all(t.endswith("Log in again: https://tg.example/#setup") for t in texts)
+    assert "ends on" in texts[0] and "ended on" in texts[1]
+    assert all("reply_markup" not in p for _, _, p in n.chat.sent("tg", "sendMessage"))  # a notice, no buttons
+    assert len(n.chat.notices()) == 2
+    quiet = make()
+    run(quiet.handle({"type": "claude_login", "kind": "expired", "ends": 1.0}))
+    assert quiet.chat.calls == []
+
+
 def test_connectivity_goes_out_once_per_change_to_every_channel(make):
     n = make({**TG, **MX})
     run(n.handle({"type": "connectivity", "down": True, "since": 1_800_000_000}))

@@ -101,8 +101,44 @@ def claude_config() -> dict:
     return cfg if isinstance(cfg, dict) else {}
 
 
+CREDENTIALS_MAX = 1024 * 1024
+LOGIN_ENDING_DAYS = 7  # "ending" from this many days before the refresh token's end date (#289)
+
+
+def credentials_file() -> Path:
+    return HOME / ".claude" / ".credentials.json"
+
+
+def login_end() -> tuple[str, float | None]:
+    """When the Claude login ends (#289): (state, unix seconds).
+
+    Claude Code keeps a short-lived access token it renews by itself and a refresh token with a FIXED end date
+    (about four weeks after the login; renewing does not move it). The file is written by Claude Code at any
+    time, so it may be partial. Only the one end date is read: the file's other values (the tokens) are
+    never copied into anything this module returns or logs.
+    state: ok | ending (within 7 days) | expired | missing (no file) | unknown (file unreadable or no date:
+    nothing is claimed about it)."""
+    p = credentials_file()
+    try:
+        if not p.exists():
+            return "missing", None
+        if p.stat().st_size > CREDENTIALS_MAX:
+            return "unknown", None
+        data = json.loads(p.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return "unknown", None
+    oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
+    ms = oauth.get("refreshTokenExpiresAt") if isinstance(oauth, dict) else None
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)) or not 0 < ms < 1e15:
+        return "unknown", None
+    ends = ms / 1000
+    left = ends - time.time()
+    return ("expired" if left <= 0 else "ending" if left < LOGIN_ENDING_DAYS * 86400 else "ok"), ends
+
+
 def logged_in() -> bool:
-    return (HOME / ".claude" / ".credentials.json").exists()
+    """A usable login: false when there is no credentials file or its refresh token has ended."""
+    return login_end()[0] not in ("missing", "expired")
 
 
 def tmux(*args: str) -> subprocess.CompletedProcess | None:
@@ -147,9 +183,12 @@ def status() -> dict:
     if "v" not in _version_cache:
         _version_cache["v"] = sh("claude", "--version")
     git = git_identity()
+    login_state, login_ends = login_end()
     return {
         "claude_version": _version_cache["v"],
-        "claude_logged_in": logged_in(),
+        "claude_logged_in": login_state not in ("missing", "expired"),
+        "claude_login_state": login_state,  # ok | ending | expired | missing | unknown (#289)
+        "claude_login_ends": login_ends,  # unix seconds, or null
         "git_name": git["name"],
         "git_email": git["email"],
         "git_identity": git["state"],  # ok | empty (set, but to "") | missing

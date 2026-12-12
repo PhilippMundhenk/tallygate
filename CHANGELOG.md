@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **Claude login ended without a word** (#289): Claude Code's login has a refresh token with a fixed end date
+  about four weeks after the login; when it passed, every session failed while Setup and Overview still said
+  *logged in*, because only the existence of the credentials file was checked. The agent status now reports
+  `claude_login_ends` and `claude_login_state` (only the end date is read, never a token) and
+  `claude_logged_in` is false once the login has ended. *Overview* (*Needs attention*) and the Setup step
+  *Log in to Claude* show *Claude login ends on <date>* from 7 days before and *Claude login has ended: log in
+  again* after it, with a button that starts the login. A scheduled check in control sends one notification
+  3 days before the end and one when it has ended (once per end date, remembered in `login-notice.json`).
+  `claude setup-token` cannot serve Remote Control (Anthropic's documentation), see
+  [the runbook](docs/operations.md#the-claude-login-ends-after-about-four-weeks).
 - **Grant editor: no Login row for raw TCP** (#285): a `tcp` target was listed under *Login* with a disabled
   *None* and a note that no login can be added, which looked like a broken setting. Such a target is no longer
   listed there, and a grant with only `tcp` targets has no *Login* section. A target that had a login and is

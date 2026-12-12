@@ -282,3 +282,16 @@ def test_a_raw_tcp_target_has_no_login_row_and_a_tcp_only_grant_no_login_section
     assert '$$(".ge-login-part").forEach((e) => e.classList.toggle("hidden", !any))' in sync
     html = (STATIC / "index.html").read_text()
     assert html.count("ge-login-part") == 3  # the heading, the hint and the help of the Login section
+
+
+def test_the_claude_login_end_is_shown_in_overview_and_setup():
+    """#289: the end date from the agent status, in the words of the issue; only the known states count."""
+    wizard = (STATIC / "wizard.js").read_text(encoding="utf-8")
+    overview = (STATIC / "overview.js").read_text(encoding="utf-8")
+    assert '["ending", "expired"].includes(s.claude_login_state)' in wizard  # an unknown word is treated as ok
+    assert "Claude login ends on ${esc(lg.day)}" in wizard and "Claude login has ended" in wizard
+    assert "Claude login ends on ${esc(lg.day)}" in overview and "Claude login has ended: log in again" in overview
+    # the button goes to Setup -> Log in to Claude and starts the existing login flow
+    assert "data-ov-login" in overview and 'gotoStep("st-claude")' in overview and '$("#clStart")' in overview
+    assert INDEX.index("/static/wizard.js") < INDEX.index("/static/overview.js")  # claudeLogin() is defined first
+    assert "ovSt(" in overview and "Log in again" in overview

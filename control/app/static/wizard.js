@@ -75,14 +75,25 @@ function renderToken(sec) {
   else step("st-gh", has ? "done" : "missing");
 }
 
+// #289: the login's refresh token has a fixed end date (about four weeks). The agent reports it; only the known
+// states count, and the date is shown as a day in the browser's locale.
+function claudeLogin(s) {
+  const ends = typeof s.claude_login_ends === "number" ? s.claude_login_ends : null;
+  const state = ["ending", "expired"].includes(s.claude_login_state) && ends ? s.claude_login_state : "ok";
+  return { state, day: ends ? new Date(ends * 1000).toLocaleDateString() : "" };
+}
 function renderClaude(st) {
   if (!st.ok) return step("st-claude", "missing", esc(st.e.message), "bad");
-  const ok = st.v.claude_logged_in;
-  $("#clStart").textContent = ok ? "Log in again" : "Start login";
+  const lg = claudeLogin(st.v), expired = lg.state === "expired", ending = lg.state === "ending";
+  const ok = st.v.claude_logged_in && !expired;
+  $("#clStart").textContent = ok || expired ? "Log in again" : "Start login";
   if (ok) $("#clFlow").classList.add("hidden");
   // one primary per step: Start login, until the code form (with its own primary) is open or the login is done
-  $("#clStart").classList.toggle("secondary", ok || !$("#clFlow").classList.contains("hidden"));
-  step("st-claude", ok ? "done" : "missing", ok ? `✓ Logged in${st.v.claude_version ? ` · Claude Code ${esc(String(st.v.claude_version).replace(/\s*\(Claude Code\)$/, ""))}` : ""}` : "Not logged in yet.");
+  $("#clStart").classList.toggle("secondary", (ok && !ending) || !$("#clFlow").classList.contains("hidden"));
+  const ver = st.v.claude_version ? ` · Claude Code ${esc(String(st.v.claude_version).replace(/\s*\(Claude Code\)$/, ""))}` : "";
+  if (expired) return step("st-claude", "missing", `✕ Claude login has ended${lg.day ? ` (${esc(lg.day)})` : ""}: log in again.`, "bad");
+  if (ending) return step("st-claude", "warn", `! Claude login ends on ${esc(lg.day)}. Log in again before then.${ver}`);
+  step("st-claude", ok ? "done" : "missing", ok ? `✓ Logged in${ver}` : "Not logged in yet.");
 }
 
 function renderGit(st) {
