@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-12
+
 ### Fixed
 - **Claude login ended without a word** (#289): Claude Code's login has a refresh token with a fixed end date
   about four weeks after the login; when it passed, every session failed while Setup and Overview still said
@@ -916,7 +918,8 @@ Security release. Full report: [docs/security-review.md](docs/security-review.md
   isolation test (`tests/integration/bypass.sh`), CI workflow.
 - Documentation: architecture, ADRs, threat model, configuration, API, operations, user guide.
 
-[Unreleased]: https://github.com/PhilippMundhenk/tallygate/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/PhilippMundhenk/tallygate/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/PhilippMundhenk/tallygate/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/PhilippMundhenk/tallygate/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/PhilippMundhenk/tallygate/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/PhilippMundhenk/tallygate/compare/v0.2.0...v0.3.0
