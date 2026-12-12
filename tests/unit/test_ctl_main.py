@@ -1027,3 +1027,30 @@ def test_done_text_survives_an_unexpected_gateway_answer(load):
     assert main._done_text("ask", "deny", {"rule": "x"}) == "Denied for 2 min"
     assert main._done_text("ask", "always", {"rule": {"cidr": "192.0.2.7/32"}}) == "Allowed 192.0.2.7/32 permanently"
     assert main._done_text("ask", "once", {"rule": {"host": "a\nb.example"}}) == "Allowed ab.example for 2 min"
+
+
+# ---------------------------------------------------------------- Claude login watch (#289)
+def test_the_login_check_queues_each_notice_once_and_survives_a_bad_agent(load, caplog, tmp_path):
+    main = load()
+    main.LOGIN_WATCH_FIRST, main.LOGIN_WATCH_EVERY = 0.4, 0.05
+    world = World()
+    ends = time.time() - 60
+    world.agent["status"] = (200, json.dumps({"claude_login_state": "expired", "claude_login_ends": ends}).encode())
+
+    async def body():
+        with caplog.at_level(logging.INFO, logger="control"):
+            async with started(main, world, login=False) as c:
+                queued = []
+                c.app["notifier"].enqueue = queued.append  # the worker would send it to the channels
+                await asyncio.sleep(0.9)
+                assert queued == [{"type": "claude_login", "kind": "expired", "ends": ends}]  # polled often, sent once
+                world.agent["status"] = (500, b"{}")  # not a status: nothing to decide
+                await asyncio.sleep(0.2)
+                world.agent["status"] = (200, b"<html>")
+                await asyncio.sleep(0.2)
+                assert "login check: agent status unavailable" in caplog.text
+                assert len(queued) == 1
+        saved = json.loads((tmp_path / "data" / "login-notice.json").read_text())
+        assert saved["expired"]["ends"] == ends  # a restart reads this and does not send it again
+
+    run(body())

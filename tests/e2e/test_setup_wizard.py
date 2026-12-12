@@ -4,6 +4,7 @@ tmux, claude, gh and git (tests/e2e/fake_agent_tools.py)."""
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -148,3 +149,31 @@ def test_wizard_page_loads_its_script(ui):
     assert b'src="/static/wizard.js"' in page and b'id="st-claude"' in page
     status, js, _ = ui.call("GET", "/static/wizard.js")
     assert status == 200 and b"tabHooks.setup" in js
+
+
+def test_the_status_reports_when_the_claude_login_ends_and_never_a_token(ui, fake_agent):
+    """#289: the real agent/status.py reads the end date of the stored login; control relays it, no token."""
+    creds = fake_agent["home"] / ".claude" / ".credentials.json"
+    creds.parent.mkdir(parents=True, exist_ok=True)
+
+    def status_for(ends: float | None, raw: str | None = None) -> dict:
+        oauth = {"accessToken": "fake-access-token", "refreshToken": "fake-refresh-token", "scopes": ["user:inference"]}
+        if ends is not None:
+            oauth["refreshTokenExpiresAt"] = int(ends * 1000)
+        creds.write_text(raw if raw is not None else json.dumps({"claudeAiOauth": oauth}))
+        status, data, _ = ui.call("GET", "/api/agent/status")
+        assert status == 200 and "fake-" not in json.dumps(data)
+        return data
+
+    now = time.time()
+    s = status_for(now + 20 * 86400)
+    assert s["claude_logged_in"] is True and s["claude_login_state"] == "ok"
+    assert abs(s["claude_login_ends"] - (now + 20 * 86400)) < 2
+    s = status_for(now + 2 * 86400)
+    assert s["claude_logged_in"] is True and s["claude_login_state"] == "ending"
+    s = status_for(now - 3600)
+    assert s["claude_logged_in"] is False and s["claude_login_state"] == "expired"
+    s = status_for(None, raw='{"claudeAiOauth": {"accessTok')  # Claude Code is writing the file right now
+    assert s["claude_logged_in"] is True and s["claude_login_state"] == "unknown" and s["claude_login_ends"] is None
+    creds.unlink()
+    assert ui.call("GET", "/api/agent/status")[1]["claude_login_state"] == "missing"

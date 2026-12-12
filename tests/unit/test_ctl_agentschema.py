@@ -16,6 +16,8 @@ from app.agentschema import BOOL, NUM, clean, normalise, text
 STATUS = {
     "claude_version": "2.1.0 (Claude Code)",
     "claude_logged_in": True,
+    "claude_login_state": "ending",
+    "claude_login_ends": 1795000000,
     "git_name": "Alex Example",
     "git_email": "alex@example.org",
     "git_identity": "ok",
@@ -51,6 +53,10 @@ def test_every_relayed_route_has_a_schema_and_takes_an_error():
         ("claude_version", None),
         ("claude_logged_in", "yes"),
         ("claude_logged_in", 1),
+        ("claude_login_state", 3),
+        ("claude_login_ends", "2027-01-10"),
+        ("claude_login_ends", True),
+        ("claude_login_ends", float("nan")),
         ("git_name", True),
         ("remote_control_prompt", 0),
         ("workspace_disk", "full"),
@@ -119,3 +125,8 @@ def test_normalise_primitives():
     assert normalise(None, (NUM, None)) is None and normalise(4, (NUM, None)) == 4
     assert normalise("x", (NUM, None)) is ...
     assert normalise([1, "a", 2, 3], [NUM, 3]) == [1, 2]
+
+
+def test_the_login_end_is_a_capped_state_word_and_a_number_or_null():
+    out = clean("GET", "status", {**STATUS, "claude_login_state": "x" * 500, "claude_login_ends": None})
+    assert out["claude_login_state"] == "x" * 20 and out["claude_login_ends"] is None  # null is allowed

@@ -62,6 +62,8 @@ SCHEMAS: dict[tuple[str, str], dict] = {
     ("GET", "status"): {
         "claude_version": text(100),
         "claude_logged_in": BOOL,
+        "claude_login_state": text(20),
+        "claude_login_ends": (NUM, None),
         "git_name": text(200),
         "git_email": text(320),
         "git_identity": text(20),

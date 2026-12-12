@@ -29,7 +29,7 @@ import aiohttp
 import yarl
 from aiohttp import WSMsgType, web
 
-from app import agentschema, bootstrap, notify, notifyconfig, webpush
+from app import agentschema, bootstrap, loginwatch, notify, notifyconfig, webpush
 
 log = logging.getLogger("control")
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -1541,7 +1541,12 @@ async def on_startup(app: web.Application):
         push=app["webpush"],
         config=app["notifycfg"],
     )
-    app["bg"] = [asyncio.create_task(watch_gateway(app)), *app["notifier"].start()]
+    app["loginwatch"] = loginwatch.LoginWatch(bootstrap.DATA / "login-notice.json")
+    app["bg"] = [
+        asyncio.create_task(watch_gateway(app)),
+        asyncio.create_task(watch_login(app)),
+        *app["notifier"].start(),
+    ]
 
 
 async def on_cleanup(app: web.Application):
@@ -1583,6 +1588,31 @@ async def watch_gateway(app: web.Application):
         except Exception as e:  # noqa: BLE001
             log.warning("gateway stream: %s (retrying)", e)
         await asyncio.sleep(3)
+
+
+LOGIN_WATCH_FIRST = 60  # seconds after the start; the agent may still be coming up
+LOGIN_WATCH_EVERY = 900
+
+
+async def check_login(app: web.Application) -> None:
+    """One look at the agent's Claude login: queue the notice that is due, if any (#289)."""
+    status, data = await agent_call(app, "GET", "status")
+    if status == 200 and (ev := app["loginwatch"].due(agentschema.clean("GET", "status", data))):
+        app["notifier"].enqueue(ev)
+
+
+async def watch_login(app: web.Application):
+    """The Claude login ends about four weeks after it was made (#289). Control asks the agent's status itself,
+    not only when the UI is open: the notice must come when nobody looks."""
+    await asyncio.sleep(LOGIN_WATCH_FIRST)
+    while True:
+        try:
+            await check_login(app)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.info("login check: agent status unavailable (%s)", e)
+        await asyncio.sleep(LOGIN_WATCH_EVERY)
 
 
 def build_app() -> web.Application:

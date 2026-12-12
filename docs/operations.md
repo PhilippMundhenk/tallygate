@@ -723,12 +723,52 @@ the login is what the attacker would have copied. This procedure was checked by 
   for r in db.execute(\"select datetime(ts,'unixepoch'),host,port,reason from events where action='deny' order by id desc limit 20\"): print(*r)"
   ```
 
+## The Claude login ends after about four weeks
+
+Claude Code keeps a short-lived access token that it renews by itself every few hours (through the gateway)
+and a refresh token with a **fixed end date**, about four weeks after the login. Renewing does not move that
+date and using Claude Code does not extend it. When it passes, every session fails with *Failed to
+authenticate: this login reached its time limit and cannot be renewed*, and Remote Control disconnects. The
+file `~/.claude/.credentials.json` still exists then, which is why earlier releases kept saying *logged in*
+(#289).
+
+What tallygate does now:
+
+- The agent reads only the end date (`claudeAiOauth.refreshTokenExpiresAt`) from that file and reports it as
+  `claude_login_ends` with a `claude_login_state` (`ok`, `ending`, `expired`, `missing`, `unknown`; [API](api.md)).
+  No token is read out, logged or sent. A file that is half written or without the date is `unknown`: nothing
+  is claimed, and `claude_logged_in` stays true.
+- *Overview* shows *Claude login ends on <date>* under *Needs attention* from 7 days before the end, and
+  *Claude login has ended: log in again* after it, with a button that opens *Setup → Log in to Claude*.
+- Control asks the agent every 15 minutes, whether or not the UI is open, and sends one message through every
+  configured [notification channel](user-guide.md#notification-channels-in-the-web-ui) 3 days before the end
+  and one when it has ended: *Claude login ends on 2027-01-10 13:09 UTC. Log in again: <PUBLIC_URL>/#setup*
+  (without the link when `PUBLIC_URL` is not set). Each goes out once per end date; the date is remembered in
+  `login-notice.json` in the control data volume, so a restart does not repeat it, and a new login has a new
+  date and arms both again.
+
+To renew: open **Setup → Log in to Claude**, press *Log in again*, sign in on Anthropic's page and paste the
+code. If Remote Control does not reconnect by itself afterwards, press *Enable Remote Control* in the same tab. Do this before the end date; the official `claude auth status --text`
+shows the same date as a range.
+
+### Can `claude setup-token` avoid the renewal?
+
+No, not for Remote Control. `claude setup-token` creates a one-year token for `CLAUDE_CODE_OAUTH_TOKEN`
+(meant for CI and scripts). Anthropic's documentation states that such a token *can't establish Remote Control
+sessions* ([Remote Control](https://code.claude.com/docs/en/remote-control), error *Remote Control requires a
+full-scope login token*; [Authentication](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)),
+while the login stored by `claude auth login` is the full-scope one (its scope names include `user:inference`,
+`user:sessions:claude_code` and `user:profile`). So the login has to be repeated; nothing was tried against an
+account. A setup-token option is therefore not offered in Setup; a token would suit only a
+second, non-Remote-Control use of Claude Code in the agent.
+
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
 | A session in the app shows *environment deleted*, or the *rc* console repeats `This folder is already served by a terminal claude remote-control on this device` | Remote Control lost its record of the environment (in earlier releases: after more than about four hours without the gateway). The agent now restores it by itself. To continue the old conversation, run `claude --resume` in the *claude* console. To start over with a new environment, delete `~/.claude/tallygate-rc-pointer.json` in `agent-home` and restart the agent. |
 | Approval requests keep coming, although Claude is in `bypassPermissions` | They are two different things. `bypassPermissions` is Claude Code's own prompt for tools and file access; tallygate's approvals are about *destinations* the agent connects to and are decided by the mode under **Settings** (ask / deny / allow). Look at the host in the request: telemetry and update checks (`cafe.github.com`, `cli.github.com` from the GitHub CLI, `http-intake.logs.*.datadoghq.com` from Claude Code) are the usual repeat visitors. The agent image switches the `gh` ones off. For the rest choose **Deny permanently** once: it becomes a rule and stops the prompts. |
+| Sessions fail with *this login reached its time limit and cannot be renewed*, or Remote Control is gone from the app after weeks of working | The Claude login ended (it lasts about four weeks): [renew it in Setup](#the-claude-login-ends-after-about-four-weeks). |
 | Remote Control session not visible in the app | Open the *rc* console: is it waiting for `Enable Remote Control? (y/n)`? Not logged in (`claude auth login`)? Same claude.ai account in the app? Look under **Code**, tab *Active*. |
 | `Remote Control requires feature-flag evaluation …` | A settings file or env sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_GROWTHBOOK` or (older versions) `DISABLE_TELEMETRY`. tallygate's agent image sets none of them; check `~/.claude/settings.json` in `agent-home`. |
 | Remote Control keeps restarting, the agent sees *proxy refused the connection*, and the Log shows `dns failure: [Errno -3] Temporary failure in name resolution` (and no allowed connection) | The **host's network** is down, not a policy: the gateway cannot resolve or reach anything. *Overview* and *Log* then show *No connection from the gateway since …* (after about 2 minutes), the Log has an event when it started, and the refusals say `no connection: dns failure`. Fix the host's network or its resolver (`docker exec egress-gw getent hosts api.anthropic.com`); the warning clears by itself at the first success and the agent recovers without a restart. If no warning appears: fewer than 5 failures or one name only, or the control probe (`connectivity_probe_hosts`) works, then the cause is that name, not the network ([configuration](configuration.md#connectivity)). |

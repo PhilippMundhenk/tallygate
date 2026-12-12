@@ -43,6 +43,91 @@ def test_sh_returns_stripped_stdout_and_never_raises(st, monkeypatch):
     assert st.sh("claude", "--version") == ""
 
 
+# ---------------------------------------------------------------- Claude login end (#289)
+FAKE_ACCESS, FAKE_REFRESH = "sk-ant-oat01-FAKE-access-token", "sk-ant-ort01-FAKE-refresh-token"
+
+
+def write_login(st, monkeypatch, tmp_path, ends_ms=..., raw=None):
+    monkeypatch.setattr(st, "HOME", tmp_path / "home")
+    f = tmp_path / "home" / ".claude" / ".credentials.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    oauth = {"accessToken": FAKE_ACCESS, "refreshToken": FAKE_REFRESH, "scopes": ["user:inference"]}
+    if ends_ms is not ...:
+        oauth["refreshTokenExpiresAt"] = ends_ms
+    f.write_text(raw if raw is not None else json.dumps({"claudeAiOauth": oauth}))
+
+
+def test_login_end_is_missing_without_the_credentials_file(st, monkeypatch, tmp_path):
+    monkeypatch.setattr(st, "HOME", tmp_path / "nohome")
+    assert st.login_end() == ("missing", None) and st.logged_in() is False
+
+
+@pytest.mark.parametrize(
+    ("days", "state", "logged_in"),
+    [(28, "ok", True), (7.5, "ok", True), (6.9, "ending", True), (0.01, "ending", True), (-0.01, "expired", False)],
+)
+def test_login_end_state_follows_the_refresh_token_end_date(st, monkeypatch, tmp_path, days, state, logged_in):
+    ends = st.time.time() + days * 86400
+    write_login(st, monkeypatch, tmp_path, ends_ms=int(ends * 1000))
+    got_state, got_ends = st.login_end()
+    assert got_state == state and abs(got_ends - ends) < 1  # milliseconds in the file, seconds out
+    assert st.logged_in() is logged_in
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"claudeAiOauth": {"accessToken": "x", "refreshTo',  # half written
+        "not json",
+        "",
+        "[1, 2]",
+        '{"claudeAiOauth": []}',
+        '{"claudeAiOauth": {"accessToken": "x"}}',  # no date
+        '{"other": 1}',
+        "[" * 100_000,  # nested too deeply
+    ],
+)
+def test_a_partial_or_foreign_credentials_file_is_unknown_not_expired(st, monkeypatch, tmp_path, raw):
+    write_login(st, monkeypatch, tmp_path, raw=raw)
+    assert st.login_end() == ("unknown", None) and st.logged_in() is True
+
+
+@pytest.mark.parametrize("bad", ["2027-01-10", True, None, -5, 0, 1e18, [1]])
+def test_a_date_of_the_wrong_kind_is_unknown(st, monkeypatch, tmp_path, bad):
+    write_login(st, monkeypatch, tmp_path, ends_ms=bad)
+    assert st.login_end() == ("unknown", None)
+
+
+def test_an_oversized_credentials_file_is_not_read(st, monkeypatch, tmp_path):
+    write_login(st, monkeypatch, tmp_path, raw=" " * (st.CREDENTIALS_MAX + 1))
+    assert st.login_end() == ("unknown", None)
+
+
+def test_the_unreadable_credentials_file_is_unknown(st, monkeypatch, tmp_path):
+    write_login(st, monkeypatch, tmp_path, ends_ms=1)
+    monkeypatch.setattr(st.Path, "read_bytes", lambda self: (_ for _ in ()).throw(PermissionError("denied")))
+    assert st.login_end() == ("unknown", None)
+
+
+def test_status_reports_the_login_end_and_never_a_token(st, monkeypatch, tmp_path):
+    monkeypatch.setattr(st, "sh", lambda *c: "2.0.0")
+    monkeypatch.setattr(st, "pane", lambda s: None)
+    monkeypatch.setattr(st, "rc_running", lambda: False)
+    ends = int(st.time.time()) + 2 * 86400
+    write_login(st, monkeypatch, tmp_path, ends_ms=ends * 1000)
+    s = st.status()
+    assert s["claude_logged_in"] is True and s["claude_login_state"] == "ending" and s["claude_login_ends"] == ends
+    expired = ends - 5 * 86400
+    write_login(st, monkeypatch, tmp_path, ends_ms=expired * 1000)
+    s = st.status()
+    assert s["claude_logged_in"] is False and s["claude_login_state"] == "expired" and s["claude_login_ends"] == expired
+    write_login(st, monkeypatch, tmp_path, raw="{")
+    s = st.status()
+    assert s["claude_logged_in"] is True and s["claude_login_state"] == "unknown" and s["claude_login_ends"] is None
+    assert FAKE_ACCESS not in json.dumps(s) and FAKE_REFRESH not in json.dumps(s)
+    assert st.login_state()["logged_in"] is True  # the setup flow uses the same answer
+
+
 def fake_proc(root: Path, procs: dict) -> Path:
     for name, cmdline in procs.items():
         (root / name).mkdir(parents=True)
