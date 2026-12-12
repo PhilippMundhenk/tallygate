@@ -154,15 +154,15 @@ The images on GHCR are signed with [cosign](https://docs.sigstore.dev/cosign/sys
 distribute). Releases after 0.4.0 are signed. To check an image before you start it:
 
 ```bash
-cosign verify ghcr.io/philippmundhenk/tallygate-gateway:0.4.1 \
+cosign verify ghcr.io/philippmundhenk/tallygate-gateway:0.4.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/PhilippMundhenk/tallygate/.github/workflows/ci.yml@refs/tags/v0.4.1
+  --certificate-identity https://github.com/PhilippMundhenk/tallygate/.github/workflows/ci.yml@refs/tags/v0.4.2
 ```
 
 Repeat it for `tallygate-control` and `tallygate-agent`. The identity is the workflow file in this
 repository at the release tag; for the `:main` and `:sha-…` images it ends in `@refs/heads/main`. A
 successful check prints the verified claims and the digest it checked. To be sure that the verified image
-is the one that runs, verify the digest lines of `compose.digests.yaml` (`…:0.4.1@sha256:…` instead of the
+is the one that runs, verify the digest lines of `compose.digests.yaml` (`…:0.4.2@sha256:…` instead of the
 tag) and start with that file. Docker itself does not check signatures: the check is this command.
 Build provenance and an SBOM are attached to every image as well
 (`docker buildx imagetools inspect <image> --format '{{ json .Provenance }}'`).
@@ -475,7 +475,7 @@ bash bypass.sh                                       # or the UI's self-test
 
 ```bash
 cp -p compose.yaml.previous compose.yaml             # or download it again:
-# curl -fsSLO https://github.com/PhilippMundhenk/tallygate/releases/download/v0.4.1/compose.yaml
+# curl -fsSLO https://github.com/PhilippMundhenk/tallygate/releases/download/v0.4.2/compose.yaml
 docker compose up -d                                  # (compose.digests.yaml: take the one of that release)
 ```
 
