@@ -32,6 +32,11 @@ All notable changes to this project are documented here. The format follows
   pending approvals". The gateway now ends them itself when their time is over.
 
 ### Added
+- **Console on a phone** (#290): web addresses in the console open on a tap, after a bar asks *Open <host>?*
+  (only `http`/`https`, opened with `noopener`; never automatically). A touch toolbar (phones and narrow
+  windows) has *Paste text* (with a text field when the browser blocks clipboard reading), *Copy link* (the last
+  address in the output, also when it spans several lines) and *Copy selection*. Pasting uses bracketed paste and
+  is limited to 64 KiB. Adds the vendored `@xterm/addon-web-links` 0.12.0.
 - **Logins in the grant editor** (#281): a grant you define in the UI can log in to its destination. Choose
   per target *None*, *Basic auth* (user name and password), *Bearer token* or *Other header* and enter what
   that needs; no secret names, no templates, nothing to encode by hand. The gateway adds the login to the

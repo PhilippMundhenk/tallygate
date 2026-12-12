@@ -419,6 +419,22 @@ here: they stay in the gateway config file ([why](access.md#why-some-settings-ar
 
 Sessions persist when you close the tab. tmux basics: `Ctrl-b d` detaches, scroll with `Ctrl-b [`.
 
+**Links.** A web address (`http://` or `https://`) in the output can be clicked or tapped. Nothing opens by
+itself: a bar at the bottom asks *Open <host>?* with *Open link*, *Copy link* and *Cancel*. The text comes from
+the agent, so look at the host before you open it. Other kinds of link are ignored.
+
+**Touch toolbar.** On a phone or tablet, and in a narrow window, a toolbar at the bottom has:
+
+| Button | What it does |
+|---|---|
+| *Paste text* | Sends the clipboard to the terminal as typed input. If the browser does not let the page read the clipboard, a text field opens: long-press in it, choose Paste, then *Send text*. |
+| *Copy link* | Copies the last web address in the output (also over several lines, for example the `claude auth login` URL) and names its host. |
+| *Copy selection* | Copies the text you selected in the terminal. |
+
+A paste of several lines is sent as one paste when the program supports it (bracketed paste), so a shell does not
+run it line by line. A paste is limited to 64 KiB. On a desktop the toolbar is hidden: use the keyboard and mouse.
+For the Claude login the *Setup* page is easier than the console.
+
 ## Files
 
 The agent's `/workspace` in the browser: open folders, upload files into the open folder (a spec, a dataset,
