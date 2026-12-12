@@ -7,9 +7,28 @@
 <body>
 <div id="status" class="status">Connecting…</div>
 <div id="term"></div>
+<div id="linkbar" class="bar hidden" role="group" aria-label="Open link">
+  <span id="linktext" class="barmsg"></span>
+  <button type="button" id="link-open">Open link</button>
+  <button type="button" id="link-copy" class="secondary">Copy link</button>
+  <button type="button" id="link-cancel" class="secondary">Cancel</button>
+</div>
+<div id="pastebox" class="bar hidden" role="group" aria-label="Paste text">
+  <label for="pastefield" id="pastelabel" class="barmsg">Paste here (long-press, then Paste), then send.</label>
+  <textarea id="pastefield" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  <button type="button" id="paste-send">Send text</button>
+  <button type="button" id="paste-cancel" class="secondary">Cancel</button>
+</div>
+<div id="toolbar" class="bar tools" role="toolbar" aria-label="Console tools">
+  <button type="button" id="tool-paste">Paste text</button>
+  <button type="button" id="tool-copylink" class="secondary">Copy link</button>
+  <button type="button" id="tool-copysel" class="secondary">Copy selection</button>
+  <span id="toolmsg" class="barmsg" role="status" aria-live="polite"></span>
+</div>
 <!-- Served by the control plane itself. Only the terminal byte stream comes from the agent
      (over a filtered WebSocket); no HTML/JS from the agent ever runs on this origin. -->
 <script src="/static/vendor/xterm.js"></script>
 <script src="/static/vendor/addon-fit.js"></script>
+<script src="/static/vendor/addon-web-links.js"></script>
 <script src="/static/term.js"></script>
 </body></html>

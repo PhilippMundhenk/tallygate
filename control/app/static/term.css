@@ -1,5 +1,19 @@
 html, body { margin: 0; height: 100%; background: #0b1020; overflow: hidden; }
-#term { position: absolute; inset: 0; padding: 4px; }
+body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; }
+#term { position: relative; flex: 1 1 auto; min-height: 0; padding: 4px; }
+.bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px;
+  background: #111a33; color: #e2e8f0; border-top: 1px solid #334155; }
+.bar.hidden, .bar button.hidden { display: none; }
+.bar button { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; border-radius: 6px;
+  border: 1px solid #3b82f6; background: #2563eb; color: #fff; cursor: pointer; }
+.bar button.secondary { background: transparent; color: #e2e8f0; border-color: #64748b; }
+.bar button:focus-visible, #pastefield:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+.barmsg { flex: 1 1 12em; overflow-wrap: anywhere; }
+#pastefield { flex: 1 1 100%; box-sizing: border-box; font: 16px ui-monospace, monospace; background: #0b1020;
+  color: #e2e8f0; border: 1px solid #64748b; border-radius: 6px; padding: 8px; }
+.tools { display: none; }
+/* The tools are for touch screens and narrow windows; on a desktop browser the keyboard and mouse do it. */
+@media (pointer: coarse), (max-width: 700px) { .tools { display: flex; } }
 .status { position: absolute; right: 8px; top: 6px; z-index: 10; font: 12px system-ui, sans-serif;
   color: #94a3b8; background: rgba(15, 23, 42, .85); padding: 2px 8px; border-radius: 4px; }
 .status.hidden { display: none; }
